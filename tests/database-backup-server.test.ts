@@ -101,6 +101,26 @@ describe('full database backup and transactional restore', () => {
     expect(db.prepare('SELECT * FROM orders').all()).toEqual(before);
   });
 
+  it('restores a backup made before refund tracking was added', async () => {
+    const saved = await sale('before-refund-schema'), backup = await makeBackup();
+    const file = path.join(path.dirname(server.dbPath), 'before-refund-schema.db');
+    fs.writeFileSync(file, backup.bytes);
+    const copy = new Database(file);
+    try {
+      copy.exec(`DROP TABLE order_refund_items; DROP TABLE order_refunds;
+        ALTER TABLE orders DROP COLUMN refund_count;
+        ALTER TABLE orders DROP COLUMN refunded_paisa;
+        ALTER TABLE order_items DROP COLUMN refunded_quantity;
+        ALTER TABLE order_items DROP COLUMN refunded_paisa;`);
+    } finally { copy.close(); }
+
+    const review = await preview(fs.readFileSync(file));
+    expect((await restore(review)).status).toBe(200);
+    expect(db.prepare('SELECT total_paisa, refund_count FROM orders WHERE id=?').get(saved.id))
+      .toEqual({ total_paisa: saved.totalPaisa, refund_count: 0 });
+    expect(db.prepare('SELECT id FROM order_refunds').all()).toEqual([]);
+  });
+
   it('rejects incompatible schema, broken references and missing administrator accounts', async () => {
     const backup = await makeBackup();
     for (const sql of ['CREATE TABLE unexpected (id TEXT)', "UPDATE order_items SET orderId='missing-order'", "UPDATE users SET active=0 WHERE role='admin'"]) {

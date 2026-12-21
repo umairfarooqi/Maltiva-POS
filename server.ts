@@ -7,13 +7,16 @@ import { listStaffEvents, recordStaffEvent, SETUP_ACTOR, type StaffActor } from 
 import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from 'node:crypto';
 import { fromMoneyRow, toMoneyRow } from './src/services/moneyMigration';
 import { quoteSale, loadProduct, productSnapshot, taxSettings, problem } from './src/services/pricing';
-import { loadOrderHistory, orderSnapshot } from './src/services/orderSnapshots';
+import { loadOrderHistory, loadOrderRefunds, orderSnapshot } from './src/services/orderSnapshots';
+import { authorizeRefundActor, executeRefund, getEligibleApprovers } from './src/services/refunds';
+import { orderNetCostPaisa, orderNetProfitPaisa, orderNetRevenuePaisa, orderRefundedPaisa } from './src/shared/refundMath';
 import { integer } from './src/shared/money';
 import { allocateOrderNumbers } from './src/services/orderNumbering';
 import { assertUnreviewedOwner, checkoutOrigin } from './src/services/checkoutOrigin';
 import { assertSaleGeneration, databaseGeneration, wasDatabaseRestored } from './src/services/databaseGeneration';
 import { DatabaseBackups } from './src/services/databaseBackups';
-import { findReceipts, receiptTimestamp } from './src/services/receiptLookup';
+import { findReceipts } from './src/services/receiptLookup';
+import { DEFAULT_STORE_TIME_ZONE } from './src/utils/receiptDateTime';
 import db, { initDb } from './src/services/db';
 import {
   INITIAL_CATEGORIES,
@@ -133,6 +136,16 @@ function stripProductCost(p: any) {
   };
 }
 
+/** Strips cost and profit fields from a refund record for cashier responses. */
+function stripRefundCost(refund: any) {
+  if (!refund) return refund;
+  const { restockedCostPaisa: _rc, wastedCostPaisa: _wc, ...rest } = refund;
+  return {
+    ...rest,
+    items: Array.isArray(refund.items) ? refund.items.map(({ unitCostPaisa: _ruc, costPaisa: _ric, ...ri }: any) => ri) : [],
+  };
+}
+
 /** Strips cost and profit fields from an order for cashier responses (Spec Section 1). */
 function stripOrderCostAndProfit(o: any) {
   if (!o) return o;
@@ -146,6 +159,7 @@ function stripOrderCostAndProfit(o: any) {
       bundledProducts: Array.isArray(item.bundledProducts)
         ? item.bundledProducts.map(({ rawCostPaisa: _cost, ...bundle }: any) => bundle) : [],
     })) : [],
+    refunds: Array.isArray(o.refunds) ? o.refunds.map(stripRefundCost) : [],
   };
 }
 
@@ -207,12 +221,36 @@ function seedDatabase() {
   }
 }
 
+function readPrinterSettings(database: typeof db): PrinterSettings {
+  const settingsRows = database.prepare('SELECT * FROM settings').all() as { key: string; value: string }[];
+  const settingsMap: any = {};
+  settingsRows.forEach(row => { settingsMap[row.key] = row.value; });
+  const voidPerm = ['admin', 'manager', 'cashier'].includes(settingsMap.voidOrderPermission)
+    ? settingsMap.voidOrderPermission : 'manager';
+  return {
+    timeZone: settingsMap.timezone || DEFAULT_STORE_TIME_ZONE,
+    storeName: settingsMap.storeName || 'Maltiva Crust',
+    tagline: settingsMap.tagline || '',
+    address: settingsMap.address || '',
+    whatsApp: settingsMap.whatsApp || '',
+    ...taxSettings(database),
+    moneySchemaVersion: 2,
+    paperWidth: settingsMap.paperWidth || '58mm',
+    autoPrintDualSlips: settingsMap.autoPrintDualSlips === 'true',
+    customerDisplayGreeting: settingsMap.customerDisplayGreeting || 'Welcome!',
+    globalLowStockThreshold: Number(settingsMap.globalLowStockThreshold ?? 5),
+    kitchenPrinterEnabled: settingsMap.kitchenPrinterEnabled === 'true',
+    voidOrderPermission: voidPerm,
+  };
+}
+
 function loadOrder(id: string): Order | undefined {
-  const row = db.prepare('SELECT * FROM orders WHERE id=?').get(id);
+  const row = db.prepare('SELECT * FROM orders WHERE id=?').get(id) as any;
   if (!row) return;
   const items = db.prepare('SELECT * FROM order_items WHERE orderId=? ORDER BY rowid').all(id);
-  const cash = db.prepare("SELECT tendered_paisa FROM payments WHERE order_id=? AND method='cash'").get(id) as any;
-  return orderSnapshot(row, items, cash?.tendered_paisa, databaseGeneration(db));
+  const cash = db.prepare("SELECT tendered_paisa FROM payments WHERE order_id=? AND method='cash' AND tendered_paisa IS NOT NULL ORDER BY rowid").get(id) as any;
+  const refunds = (row.refund_count ?? 0) > 0 ? loadOrderRefunds(db, id) : [];
+  return orderSnapshot(row, items, cash?.tendered_paisa, databaseGeneration(db), refunds);
 }
 function mappedValues(table: string, input: any) {
   const columns = new Set((db.prepare(`PRAGMA table_info(${table})`).all() as any[]).map(c => c.name));
@@ -313,23 +351,7 @@ async function startServer() {
     const tables = catalogOnly ? [] : db.prepare('SELECT * FROM tables').all();
     const users = !catalogOnly && caller.role === 'admin' ? (db.prepare('SELECT * FROM users WHERE active=1').all() as any[]).map(publicUser) : [];
 
-    // Get settings from KV table
-    const settingsRows = db.prepare('SELECT * FROM settings').all() as { key: string, value: string }[];
-    const settingsMap: any = {};
-    settingsRows.forEach(row => settingsMap[row.key] = row.value);
-
-    const printerSettings: PrinterSettings = {
-      storeName: settingsMap.storeName || 'Maltiva Crust',
-      tagline: settingsMap.tagline || '',
-      address: settingsMap.address || '',
-      whatsApp: settingsMap.whatsApp || '',
-      ...taxSettings(db), moneySchemaVersion: 2,
-      paperWidth: settingsMap.paperWidth || '58mm',
-      autoPrintDualSlips: settingsMap.autoPrintDualSlips === 'true',
-      customerDisplayGreeting: settingsMap.customerDisplayGreeting || 'Welcome!',
-      globalLowStockThreshold: Number(settingsMap.globalLowStockThreshold ?? 5),
-      kitchenPrinterEnabled: settingsMap.kitchenPrinterEnabled === 'true',
-    };
+    const printerSettings = readPrinterSettings(db);
 
     const inventoryLogs = isCashier || catalogOnly ? [] : (db.prepare('SELECT * FROM inventory_logs ORDER BY timestamp DESC').all() as InventoryLog[]);
 
@@ -459,8 +481,7 @@ async function startServer() {
     if (!id || id.length > 200) { res.status(400).json({ error: 'Invalid receipt reference.' }); return; }
     const order = loadOrder(id);
     if (!order || order.status === 'cancelled') { res.status(404).json({ error: 'Saved receipt not found. Search again.' }); return; }
-    const receipt = { ...order, createdAt: receiptTimestamp(order.createdAt) };
-    res.json((req as any).caller.role === 'cashier' ? stripOrderCostAndProfit(receipt) : receipt);
+    res.json((req as any).caller.role === 'cashier' ? stripOrderCostAndProfit(order) : order);
   });
   // Reconcile keys from this browser's durable outbox. Unsent keys are known only to the browser.
   app.get('/api/orders/pending-status', (req: Request, res: Response) => {
@@ -571,13 +592,39 @@ async function startServer() {
     }
   });
 
+  app.get('/api/auth/approvers', requireStrictRole(['admin', 'manager', 'cashier']), (_req: Request, res: Response) => {
+    res.set('Cache-Control', 'no-store').json(getEligibleApprovers(db));
+  });
+
+  app.post('/api/orders/:id/refund', requireStrictRole(['admin', 'manager', 'cashier']), (req: Request, res: Response) => {
+    const key = req.get('Idempotency-Key');
+    if (typeof key !== 'string' || !key.trim() || key.length > 200) {
+      res.status(400).json({ error: 'An idempotency key is required' });
+      return;
+    }
+    const caller = (req as any).caller;
+    try {
+      const approver = authorizeRefundActor(db, caller, req.body?.managerOverride, lockouts, verifySecret);
+      const result = executeRefund(db, String(req.params.id), req.body, key.trim(), caller, approver, loadOrder);
+      const isCashier = caller?.role === 'cashier';
+      res.status(result.idempotentReplay ? 200 : 201).json({
+        success: true,
+        refund: isCashier ? stripRefundCost(result.refund) : result.refund,
+        order: isCashier ? stripOrderCostAndProfit(result.order) : result.order,
+      });
+    } catch (error: any) {
+      sendError(res, error);
+    }
+  });
+
   // PROFIT REPORT (manager and admin only; cashiers get 403 per Spec Section 7 & 16.7)
   app.get('/api/reports/profit', requireStrictRole(['admin', 'manager']), (_req: Request, res: Response) => {
     const orders = (db.prepare("SELECT id FROM orders WHERE profit_incomplete = 0 AND status != 'cancelled' ORDER BY createdAt DESC").all() as { id: string }[]).map(row => loadOrder(row.id)!);
-    const totalRevenuePaisa = orders.reduce((sum, o) => sum + (o.netRevenuePaisa ?? 0), 0);
-    const totalCostPaisa = orders.reduce((sum, o) => sum + (o.totalCostPaisa ?? 0), 0);
-    const totalProfitPaisa = orders.reduce((sum, o) => sum + (o.profitPaisa ?? 0), 0);
-    res.json({ orderCount: orders.length, totalRevenuePaisa, totalCostPaisa, totalProfitPaisa, orders });
+    const totalRevenuePaisa = orders.reduce((sum, o) => sum + orderNetRevenuePaisa(o), 0);
+    const totalCostPaisa = orders.reduce((sum, o) => sum + orderNetCostPaisa(o), 0);
+    const totalProfitPaisa = orders.reduce((sum, o) => sum + orderNetProfitPaisa(o), 0);
+    const totalRefundedPaisa = orders.reduce((sum, o) => sum + orderRefundedPaisa(o), 0);
+    res.json({ orderCount: orders.length, totalRevenuePaisa, totalCostPaisa, totalProfitPaisa, totalRefundedPaisa, orders });
   });
 
   // AUTHENTICATION (Spec Section 7: login and logout — no self-signup or self-reset)
@@ -762,28 +809,16 @@ async function startServer() {
   });
 
   // SETTINGS
-  app.get('/api/settings/printer', (req: Request, res: Response) => {
-    const settingsRows = db.prepare('SELECT * FROM settings').all() as { key: string, value: string }[];
-    const settingsMap: any = {};
-    settingsRows.forEach(row => settingsMap[row.key] = row.value);
-
-    res.json({
-      storeName: settingsMap.storeName || 'Maltiva Crust',
-      tagline: settingsMap.tagline || '',
-      address: settingsMap.address || '',
-      whatsApp: settingsMap.whatsApp || '',
-      ...taxSettings(db), moneySchemaVersion: 2,
-      paperWidth: settingsMap.paperWidth || '58mm',
-      autoPrintDualSlips: settingsMap.autoPrintDualSlips === 'true',
-      customerDisplayGreeting: settingsMap.customerDisplayGreeting || 'Welcome!',
-      globalLowStockThreshold: Number(settingsMap.globalLowStockThreshold ?? 5),
-      kitchenPrinterEnabled: settingsMap.kitchenPrinterEnabled === 'true',
-    });
+  app.get('/api/settings/printer', (_req: Request, res: Response) => {
+    res.json(readPrinterSettings(db));
   });
 
   app.put('/api/settings/printer', requireStrictRole(['admin']), (req: Request, res: Response) => {
     const data = req.body;
     if (data.taxInclusive !== undefined && typeof data.taxInclusive !== 'boolean') problem('Tax mode must be a boolean');
+    if (data.voidOrderPermission !== undefined && !['admin', 'manager', 'cashier'].includes(data.voidOrderPermission)) {
+      problem('Order void permission must be admin, manager, or cashier');
+    }
     const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
 
     const settingsToSave = {
@@ -793,6 +828,7 @@ async function startServer() {
       whatsApp: data.whatsApp,
       globalLowStockThreshold: data.globalLowStockThreshold === undefined ? undefined : String(integer(data.globalLowStockThreshold, 'Low-stock threshold')),
       kitchenPrinterEnabled: data.kitchenPrinterEnabled === undefined ? undefined : String(Boolean(data.kitchenPrinterEnabled)),
+      voidOrderPermission: data.voidOrderPermission,
       taxBp: data.taxBp === undefined ? undefined : String(integer(data.taxBp, 'Tax basis points')),
       taxInclusive: data.taxInclusive === undefined ? undefined : data.taxInclusive ? 'true' : 'false',
       paperWidth: data.paperWidth,

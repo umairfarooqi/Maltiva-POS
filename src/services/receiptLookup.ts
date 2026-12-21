@@ -2,11 +2,9 @@ import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { businessDate } from './orderNumbering';
 import { databaseGeneration } from './databaseGeneration';
+import { DEFAULT_STORE_TIME_ZONE, receiptTimestamp } from '../utils/receiptDateTime';
 type Db = InstanceType<typeof Database>;
 function problem(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
-export function receiptTimestamp(value: string) {
-  return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? value.replace(' ', 'T') + 'Z' : value;
-}
 export function initReceiptLookup(db: Db) {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_receipts_business_date ON orders(businessDate,julianday(createdAt) DESC,id DESC);
     CREATE INDEX IF NOT EXISTS idx_receipts_legacy_time ON orders(julianday(createdAt) DESC,id DESC) WHERE businessDate IS NULL;`);
@@ -33,7 +31,7 @@ function startOfDay(date: string, zone: string, cutoff: number) {
 }
 export function findReceipts(db: Db, query: Record<string, unknown>, now = new Date()) {
   const settings = Object.fromEntries((db.prepare("SELECT key,value FROM settings WHERE key IN ('timezone','day_cutoff_hour')").all() as { key: string; value: string }[]).map(row => [row.key, row.value]));
-  const zone = settings.timezone || 'Asia/Karachi', cutoff = Number(settings.day_cutoff_hour || 0);
+  const zone = settings.timezone || DEFAULT_STORE_TIME_ZONE, cutoff = Number(settings.day_cutoff_hour || 0);
   let today: string;
   try { today = businessDate(now, zone, cutoff); } catch { problem('Review the store time zone and business-day cutoff.', 500); }
   const from = day(query.from ?? today), to = day(query.to ?? from);
@@ -67,12 +65,13 @@ export function findReceipts(db: Db, query: Record<string, unknown>, now = new D
     if (token !== null) { where += ' AND tokenNumber=?'; parameters.push(token); }
   }
   if (cursor) { where += ' AND (julianday(createdAt)<? OR (julianday(createdAt)=? AND id<?))'; parameters.push(cursor.time, cursor.time, cursor.id); }
-  const rows = db.prepare(`SELECT id,orderNumber,tokenNumber,businessDate,createdAt,total_paisa,paymentMethod,cashierName,julianday(createdAt) AS sortTime
+  const rows = db.prepare(`SELECT id,orderNumber,tokenNumber,businessDate,createdAt,total_paisa,paymentMethod,cashierName,status,refunded_paisa,refund_count,julianday(createdAt) AS sortTime
     FROM orders WHERE ${where} ORDER BY julianday(createdAt) DESC,id DESC LIMIT ?`).all(...parameters, limit + 1) as any[];
   const page = rows.slice(0, limit), last = page.at(-1);
   return { from, to, today, timeZone: zone, databaseGeneration: generation,
     receipts: page.map(row => ({ id: row.id, orderNumber: row.orderNumber, tokenNumber: row.tokenNumber,
       businessDate: row.businessDate || businessDate(new Date(receiptTimestamp(row.createdAt)), zone, cutoff),
-      createdAt: receiptTimestamp(row.createdAt), totalPaisa: row.total_paisa, paymentMethod: row.paymentMethod, cashierName: row.cashierName })),
+      createdAt: receiptTimestamp(row.createdAt), totalPaisa: row.total_paisa, paymentMethod: row.paymentMethod, cashierName: row.cashierName,
+      status: row.status, refundedPaisa: row.refunded_paisa ?? 0, refundCount: row.refund_count ?? 0 })),
     nextCursor: rows.length > limit ? Buffer.from(JSON.stringify({ generation, signature, time: last.sortTime, id: last.id })).toString('base64url') : null };
 }

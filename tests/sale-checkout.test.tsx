@@ -157,7 +157,7 @@ describe('phase 1 cashier decisions', () => {
     expect(screen.getByRole('dialog', { name: 'Receipt preview' })).toHaveTextContent('Cash received');
     await user.click(screen.getByRole('button', { name: 'Print Customer Slip' }));
     expect(printReceipt).toHaveBeenCalledOnce();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back to order' }));
     expect(screen.queryByText('Cart is empty')).not.toBeInTheDocument();
     expect(requests).toHaveLength(1); expect(committed).toHaveLength(1);
@@ -194,7 +194,7 @@ describe('phase 1 cashier decisions', () => {
     expect(PosStorage.getOrders()[0]).toEqual(original);
     await user.click(screen.getByRole('button', { name: 'Print Customer Slip' }));
     await waitFor(() => expect(printReceipt).toHaveBeenCalledTimes(2));
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
     expect(screen.getByText('Cart is empty')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Last receipt' }));
     expect(screen.getByRole('dialog', { name: 'Receipt preview' })).toHaveTextContent(original.orderNumber);

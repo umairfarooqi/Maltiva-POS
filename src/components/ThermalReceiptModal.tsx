@@ -1,28 +1,42 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Printer, Copy, Check, Scissors } from 'lucide-react';
+import { Printer, Copy, Check, Scissors, RotateCcw } from 'lucide-react';
 import { Dialog, DialogHeader } from './ui/Dialog';
 import { Order, PrinterSettings } from '../types/pos';
+import { REFUND_REASONS } from '../shared/refundMath';
 import { formatPKR } from '../utils/formatCurrency';
 import { assignedPickupToken } from '../utils/orderReference';
+import { formatReceiptDateTime } from '../utils/receiptDateTime';
 import { receiptText } from '../utils/receiptText';
 import { prepareReceiptPrint, printReceipt } from '../utils/printReceipt';
 import { Button } from './ui/Button';
+import { Select } from './ui/Field';
 import { SegmentedControl } from './ui/SegmentedControl';
+
+type ReceiptTab = 'both' | 'customer' | 'kitchen' | 'refund';
 
 interface ThermalReceiptModalProps {
   order: Order | null;
   settings: PrinterSettings;
   onClose: () => void;
+  onRequestRefund?: (order: Order) => void;
+  initialTab?: ReceiptTab;
+  initialRefundId?: string;
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   order,
   settings,
   onClose,
+  onRequestRefund,
+  initialTab,
+  initialRefundId,
 }) => {
   const [paperWidth, setPaperWidth] = useState<'80mm' | '58mm'>(settings.paperWidth || '58mm');
-  const [activeTab, setActiveTab] = useState<'both' | 'customer' | 'kitchen'>(settings.kitchenPrinterEnabled ? 'both' : 'customer');
+  const [activeTab, setActiveTab] = useState<ReceiptTab>(
+    initialTab ?? (settings.kitchenPrinterEnabled ? 'both' : 'customer'),
+  );
   const [copied, setCopied] = useState(false);
+  const [refundId, setRefundId] = useState(initialRefundId);
 
   const printArea = useRef<HTMLDivElement>(null);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -30,6 +44,14 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   useEffect(() => {
     setPaperWidth(settings.paperWidth || '58mm');
   }, [settings.paperWidth]);
+  useEffect(() => {
+    if (initialTab) {
+      setActiveTab(initialTab);
+    } else {
+      setActiveTab(settings.kitchenPrinterEnabled ? 'both' : 'customer');
+    }
+    setRefundId(initialRefundId);
+  }, [order?.id, initialTab, initialRefundId, settings.kitchenPrinterEnabled]);
 
   useEffect(() => {
     let restore: (() => void) | undefined;
@@ -37,15 +59,20 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
       restore?.();
       if (printArea.current) restore = prepareReceiptPrint(printArea.current, paperWidth);
     };
-    const afterPrint = () => { restore?.(); restore = undefined; };
+    const afterPrint = () => {
+      if (!restore) return;
+      restore();
+      restore = undefined;
+      onClose();
+    };
     window.addEventListener('beforeprint', beforePrint);
     window.addEventListener('afterprint', afterPrint);
     return () => {
       window.removeEventListener('beforeprint', beforePrint);
       window.removeEventListener('afterprint', afterPrint);
-      afterPrint();
+      restore?.();
     };
-  }, [paperWidth, order?.id]);
+  }, [paperWidth, onClose]);
 
   if (!order) return null;
   const assignedToken = assignedPickupToken(order);
@@ -55,35 +82,50 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const isPending = order.persistenceState === 'pending';
   const isDraft = order.persistenceState === 'draft';
   const isRejected = order.persistenceState === 'rejected';
-  const persistenceLabel = isPending ? 'PENDING — awaiting server save' : isDraft ? 'DRAFT — unpaid preview' : isRejected ? 'REJECTED — unpaid' : '';
+  const refunds = order.refunds ?? [];
+  const refund = refunds.find(entry => entry.id === refundId) ?? refunds.at(-1);
+  const refundReason = refund && (REFUND_REASONS.find(reason => reason.code === refund.reasonCode)?.label ?? refund.reasonCode);
+  const canRefund = Boolean(
+    onRequestRefund
+    && order.persistenceState === 'saved'
+    && order.status !== 'cancelled'
+    && order.status !== 'refunded'
+    && order.items.some(item => item.quantity - (item.refundedQuantity ?? 0) > 0),
+  );
+  const persistenceLabel = isPending
+    ? 'PENDING — awaiting server save'
+    : isDraft
+      ? 'DRAFT — unpaid preview'
+      : isRejected
+        ? 'REJECTED — unpaid'
+        : order.status === 'refunded'
+          ? 'REFUNDED IN FULL'
+          : order.status === 'partially_refunded'
+            ? `PARTIALLY REFUNDED (-${formatPKR(order.refundedPaisa ?? 0)})`
+            : '';
 
-  const formattedDate = new Date(order.createdAt).toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-  const formattedTime = new Date(order.createdAt).toLocaleTimeString('en-US', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const orderDateTime = formatReceiptDateTime(order.createdAt, settings.timeZone);
 
   const handlePrint = async () => {
     if (!printArea.current || isPrinting) return;
     setIsPrinting(true);
     setPrintError('');
-    try { await printReceipt(printArea.current, paperWidth); }
+    try {
+      await printReceipt(printArea.current, paperWidth);
+      onClose();
+    }
     catch (error) { setPrintError((error as Error).message || 'Could not open printing. Please retry.'); }
     finally { setIsPrinting(false); }
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(receiptText(order, settings, paperWidth, activeTab));
+    navigator.clipboard.writeText(receiptText(order, settings, paperWidth, activeTab, refund));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
 
   return (
-    <Dialog size="2xl" label="Receipt preview" onClose={onClose}>
+    <Dialog size="2xl" label="Receipt preview" onClose={onClose} busy={isPrinting}>
       {/* Modal Top Bar */}
       <div className="shrink-0 p-3 border-b border-pos-divider bg-pos-inset/80">
         <DialogHeader
@@ -92,6 +134,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
           description={<>{referenceLabel} <span className="break-all">{order.orderNumber}</span> • Token {tokenLabel}</>}
           onClose={onClose}
           closeLabel="Close receipt preview"
+          closeDisabled={isPrinting}
         />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
@@ -100,23 +143,34 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             label="Slips"
             wrap
             value={activeTab}
+            disabled={isPrinting}
             onChange={setActiveTab}
             options={[
               { value: 'both', label: 'Both Slips (2)' },
               { value: 'customer', label: 'Customer Slip' },
               { value: 'kitchen', label: 'Kitchen Slip (KOT)' },
-            ] as const}
+              ...(refund ? [{ value: 'refund' as const, label: 'Refund Slip' }] : []),
+            ]}
           />
 
           {/* Paper Width */}
           <SegmentedControl
             label="Paper width"
             value={paperWidth}
+            disabled={isPrinting}
             onChange={setPaperWidth}
             options={[{ value: '80mm', label: '80mm' }, { value: '58mm', label: '58mm' }] as const}
             className="tabular-nums"
           />
         </div>
+        {activeTab === 'refund' && refund && refunds.length > 1 && (
+          <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            Refund to print
+            <Select value={refund.id} onChange={event => setRefundId(event.target.value)} disabled={isPrinting}>
+              {refunds.map(entry => <option value={entry.id} key={entry.id}>{entry.refundNumber} · {formatReceiptDateTime(entry.createdAt, settings.timeZone)}</option>)}
+            </Select>
+          </label>
+        )}
       </div>
 
       {/* Scrollable Receipt Body */}
@@ -168,8 +222,9 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 {tokenLabel}
               </span>
               <p className="text-xs font-semibold text-pos-muted font-mono mt-0.5">
-                {referenceLabel} <span className="break-all">{order.orderNumber}</span> • {formattedDate} {formattedTime}
+                {referenceLabel} <span className="break-all">{order.orderNumber}</span>
               </p>
+              <time dateTime={order.createdAt} className="block text-xs font-semibold text-pos-muted">{orderDateTime}</time>
               <p className="text-xs font-semibold text-pos-muted mt-0.5">
                 Cashier: {order.cashierName}
               </p>
@@ -236,6 +291,16 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <div className="flex justify-between text-xs font-bold"><span>Cash received</span><span>{formatPKR(order.cashTenderedPaisa)}</span></div>
                 {order.changeDuePaisa != null && <div className="flex justify-between text-xs font-bold"><span>Change</span><span>{formatPKR(order.changeDuePaisa)}</span></div>}
               </>}
+              {(order.refundedPaisa ?? 0) > 0 && <>
+                <div className="flex justify-between text-xs font-bold text-pos-danger-text pt-1">
+                  <span>Refunded</span>
+                  <span>-{formatPKR(order.refundedPaisa!)}</span>
+                </div>
+                <div className="flex justify-between text-xs font-black text-pos-text">
+                  <span>Net Paid</span>
+                  <span>{formatPKR(Math.max(0, order.totalPaisa - order.refundedPaisa!))}</span>
+                </div>
+              </>}
             </div>
 
             {/* Customer Footer */}
@@ -278,8 +343,9 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                   TOKEN {tokenLabel}
                 </span>
                 <p className="text-xs font-bold text-pos-secondary font-mono mt-0.5">
-                  {referenceLabel} <span className="break-all">{order.orderNumber}</span> • {formattedTime}
+                  {referenceLabel} <span className="break-all">{order.orderNumber}</span>
                 </p>
+                <time dateTime={order.createdAt} className="block text-xs font-semibold text-pos-muted">{orderDateTime}</time>
                 <p className="text-xs font-semibold text-pos-muted mt-0.5">
                   Cashier: {order.cashierName}
                 </p>
@@ -335,21 +401,90 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             </div>
           </div>
         )}
+
+        {/* SLIP 3: REFUND CREDIT NOTE */}
+        {activeTab === 'refund' && refund && (
+          <div
+            key={refund.id}
+            className={`bg-pos-surface p-6 font-mono text-pos-text text-xs border border-pos-border rounded-md print:border-none print:shadow-none ${paperWidth === '80mm' ? 'w-full max-w-[340px]' : 'w-full max-w-[260px]'}`}
+          >
+            <div className="text-center pb-3 border-b-2 border-dashed border-pos-control">
+              <span className="text-xs uppercase font-bold tracking-widest text-pos-danger-text block mb-1">
+                Refund Credit Note
+              </span>
+              <h2 className="text-lg font-black tracking-tight text-pos-text">
+                {settings.storeName || 'Maltiva Crust'}
+              </h2>
+              {settings.address && (
+                <p className="text-xs font-semibold text-pos-muted">{settings.address}</p>
+              )}
+            </div>
+
+            <div className="py-2.5 my-2 px-3 bg-pos-inset rounded-lg border border-pos-border space-y-0.5 text-xs">
+              <p className="font-bold text-pos-text">Refund #: {refund.refundNumber}</p>
+              <p className="text-pos-secondary">Original Order: {order.orderNumber}</p>
+              <time className="block text-pos-muted" dateTime={refund.createdAt}>{formatReceiptDateTime(refund.createdAt, settings.timeZone)}</time>
+              <p className="text-pos-muted">Requested by: {refund.requestedByName}</p>
+              <p className="text-pos-muted">Approved by: {refund.approvedByName}</p>
+              <p className="text-pos-secondary font-semibold">Reason: {refundReason}</p>
+              {refund.reasonNote && <p className="text-pos-muted">Note: {refund.reasonNote}</p>}
+            </div>
+
+            <div className="py-2.5 border-b-2 border-dashed border-pos-control space-y-2">
+              <div className="flex justify-between text-xs font-black text-pos-muted uppercase pb-1 border-b border-pos-border">
+                <span>Returned Item</span>
+                <span>Credit</span>
+              </div>
+              {refund.items.map(ri => (
+                <div key={ri.id} className="text-xs">
+                  <div className="flex justify-between items-start gap-1">
+                    <span className="font-bold min-w-0 flex-1">{ri.quantity}x {ri.productName}</span>
+                    <span className="font-bold text-pos-danger-text shrink-0">-{formatPKR(ri.totalPaisa)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="py-2.5 space-y-1 text-xs font-semibold">
+              <div className="flex justify-between text-base font-black text-pos-danger-text">
+                <span>REFUND TOTAL</span>
+                <span>-{formatPKR(refund.totalPaisa)}</span>
+              </div>
+              <div className="flex justify-between text-xs text-pos-muted">
+                <span className="font-bold">Payout Method</span>
+                <span className="uppercase font-black">{refund.payoutMethod}</span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {printError && <p role="alert" className="px-6 py-2 text-pos-danger-text text-sm">{printError}</p>}
 
       {/* Modal Footer Controls */}
       <div className="shrink-0 p-3 border-t border-pos-divider bg-pos-surface flex flex-wrap items-center justify-between gap-3">
-        <Button variant="outline"
-          onClick={handleCopy}
-        >
-          {copied ? <Check className="w-4 h-4 text-pos-success-text" /> : <Copy className="w-4 h-4" />}
-          <span>{copied ? 'Copied to Clipboard' : 'Copy Text (ESC/POS)'}</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" disabled={isPrinting}
+            onClick={handleCopy}
+          >
+            {copied ? <Check className="w-4 h-4 text-pos-success-text" /> : <Copy className="w-4 h-4" />}
+            <span>{copied ? 'Copied to Clipboard' : 'Copy Text (ESC/POS)'}</span>
+          </Button>
+          {canRefund && (
+            <Button
+              type="button"
+              variant="soft-destructive"
+              disabled={isPrinting}
+              onClick={() => onRequestRefund!(order)}
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Refund / Return</span>
+            </Button>
+          )}
+        </div>
 
         <div className="flex items-center gap-2">
-          <Button variant="outline"
+          <Button variant="outline" disabled={isPrinting}
             onClick={onClose}
           >
             Done
@@ -359,7 +494,15 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             disabled={isPrinting}
           >
             <Printer className="w-4 h-4" />
-            <span>Print {activeTab === 'both' ? 'Both Slips (2)' : activeTab === 'customer' ? 'Customer Slip' : 'Kitchen Slip'}</span>
+            <span>
+              Print {activeTab === 'both'
+                ? 'Both Slips (2)'
+                : activeTab === 'customer'
+                  ? 'Customer Slip'
+                  : activeTab === 'refund'
+                    ? 'Refund Slip'
+                    : 'Kitchen Slip'}
+            </span>
           </Button>
         </div>
       </div>

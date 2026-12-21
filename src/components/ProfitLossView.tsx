@@ -87,6 +87,18 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
   const itemMap: { [id: string]: ItemAgg } = {};
 
   filteredOrders.forEach(order => {
+    const refundItemsByOrderItem = new Map<string, { qty: number; netRev: number; restockedCost: number }>();
+    for (const refund of order.refunds ?? []) {
+      for (const ri of refund.items) {
+        const prev = refundItemsByOrderItem.get(ri.orderItemId) ?? { qty: 0, netRev: 0, restockedCost: 0 };
+        refundItemsByOrderItem.set(ri.orderItemId, {
+          qty: prev.qty + ri.quantity,
+          netRev: prev.netRev + ri.netRevenuePaisa,
+          restockedCost: prev.restockedCost + (ri.stockDisposition === 'restock' ? (ri.costPaisa ?? 0) : 0),
+        });
+      }
+    }
+
     order.items.forEach(it => {
       const categoryId = it.categoryId;
 
@@ -95,6 +107,10 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
       }
 
       const rawUnitCost = it.unitCostPaisa ?? 0;
+      const refStats = refundItemsByOrderItem.get(it.id);
+      const netQty = Math.max(0, it.quantity - (refStats?.qty ?? it.refundedQuantity ?? 0));
+      const netRev = Math.max(0, (it.netRevenuePaisa ?? it.totalPricePaisa) - (refStats?.netRev ?? 0));
+      const netCost = Math.max(0, (it.totalCostPaisa ?? 0) - (refStats?.restockedCost ?? 0));
 
       if (!itemMap[it.productId]) {
         itemMap[it.productId] = {
@@ -111,9 +127,9 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
         };
       }
 
-      itemMap[it.productId].quantity += it.quantity;
-      itemMap[it.productId].totalRevenue += it.netRevenuePaisa ?? it.totalPricePaisa;
-      itemMap[it.productId].totalCostPaisa += it.totalCostPaisa ?? 0;
+      itemMap[it.productId].quantity += netQty;
+      itemMap[it.productId].totalRevenue += netRev;
+      itemMap[it.productId].totalCostPaisa += netCost;
     });
   });
 
@@ -122,8 +138,8 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
     const profitMarginPercent = item.totalRevenue > 0 ? (grossProfit / item.totalRevenue) * 100 : 0;
     return {
       ...item,
-      avgSellingPrice: Math.round(item.totalRevenue / item.quantity),
-      avgCostPrice: Math.round(item.totalCostPaisa / item.quantity),
+      avgSellingPrice: item.quantity > 0 ? Math.round(item.totalRevenue / item.quantity) : 0,
+      avgCostPrice: item.quantity > 0 ? Math.round(item.totalCostPaisa / item.quantity) : 0,
       grossProfit,
       profitMarginPercent,
     };
@@ -268,7 +284,19 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
       <div id="profit-loss-print-area" className="space-y-6">
         <div aria-label="Revenue by payment method" className="flex flex-wrap gap-5 text-sm text-pos-secondary">
           <span>Revenue excluding tax:</span>
-          {(['cash', 'card', 'scan', 'other'] as const).map(method => <p key={method}><span className="capitalize">{method}</span>: <strong>{formatPKR(scopedOrders.filter(order => (method === 'other' ? !['cash', 'card', 'scan'].includes(order.paymentMethod) : order.paymentMethod === method)).reduce((sum, order) => sum + scopedItems(order).reduce((amount, item) => amount + (item.netRevenuePaisa ?? item.totalPricePaisa), 0), 0))}</strong></p>)}
+          {(['cash', 'card', 'scan', 'other'] as const).map(method => {
+            const matches = (m: string) => (method === 'other' ? !['cash', 'card', 'scan'].includes(m) : m === method);
+            const gross = scopedOrders
+              .filter(order => matches(order.paymentMethod))
+              .reduce((sum, order) => sum + scopedItems(order).reduce((amount, item) => amount + (item.netRevenuePaisa ?? item.totalPricePaisa), 0), 0);
+            const refunded = scopedOrders.reduce((sum, order) => {
+              const scopedIds = new Set(scopedItems(order).map(i => i.id));
+              return sum + (order.refunds ?? [])
+                .filter(r => matches(r.payoutMethod))
+                .reduce((rs, r) => rs + r.items.filter(ri => scopedIds.has(ri.orderItemId)).reduce((is, ri) => is + ri.netRevenuePaisa, 0), 0);
+            }, 0);
+            return <p key={method}><span className="capitalize">{method}</span>: <strong>{formatPKR(gross - refunded)}</strong></p>;
+          })}
         </div>
         <div className="hidden print:block border-b border-pos-control pb-4">
           <h1 className="text-2xl font-bold text-pos-text">Profit &amp; Loss Audit</h1>

@@ -12,6 +12,7 @@ describe('cashier receipt search', () => {
   it('opens a canonical saved receipt from another cashier and supports returning to the order', async () => {
     const user = userEvent.setup(), open = vi.fn(), back = vi.fn(); render(<ReceiptsView onOpenReceipt={open} onBack={back} />);
     expect(await screen.findByText(/Other cashier/)).toBeVisible();
+    expect(screen.getByText(/2 Oct 2026, 03:00 pm/i)).toHaveAttribute('dateTime', summary.createdAt);
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Open receipt #OLD-RECEIPT' }));
     expect(ReceiptsApi.get).toHaveBeenCalledWith('old-sale', expect.any(AbortSignal));

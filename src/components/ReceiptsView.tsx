@@ -2,18 +2,20 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ReceiptsApi, ReceiptFilters, ReceiptSummary } from '../services/receiptsApi';
 import { Order } from '../types/pos';
 import { formatPKR } from '../utils/formatCurrency';
+import { DEFAULT_STORE_TIME_ZONE, formatReceiptDateTime } from '../utils/receiptDateTime';
+import { Badge } from './ui/Badge';
 import { buttonClasses } from './ui/Button';
 import { fieldClasses } from './ui/Field';
 
 const control = fieldClasses();
 const action = buttonClasses({ variant: 'outline' });
-export function ReceiptsView({ onOpenReceipt, onBack }: { onOpenReceipt: (order: Order) => void; onBack: () => void }) {
+export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenReceipt: (order: Order) => void; onBack: () => void; updatedOrder?: Order | null }) {
   const [filters, setFilters] = useState<ReceiptFilters>({});
   const [applied, setApplied] = useState<ReceiptFilters>({});
   const [today, setToday] = useState('');
   const [rows, setRows] = useState<ReceiptSummary[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
-  const [zone, setZone] = useState('Asia/Karachi');
+  const [zone, setZone] = useState(DEFAULT_STORE_TIME_ZONE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [searched, setSearched] = useState(false);
@@ -34,6 +36,14 @@ export function ReceiptsView({ onOpenReceipt, onBack }: { onOpenReceipt: (order:
     } finally { if (id === request.current) setBusy(false); }
   };
   useEffect(() => { void load(filters); return () => { request.current++; controller.current?.abort(); }; }, []);
+  useEffect(() => {
+    if (!updatedOrder) return;
+    setRows(previous => previous.map(row =>
+      row.id === updatedOrder.id
+        ? { ...row, status: updatedOrder.status, refundedPaisa: updatedOrder.refundedPaisa, refundCount: updatedOrder.refundCount }
+        : row,
+    ));
+  }, [updatedOrder]);
   const change = (key: keyof ReceiptFilters, value: string) => {
     setFilters(previous => ({ ...previous, [key]: value }));
   };
@@ -55,7 +65,7 @@ export function ReceiptsView({ onOpenReceipt, onBack }: { onOpenReceipt: (order:
     <div className="shrink-0 border-b border-pos-divider p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2"><h1 id="receipts-title" className="text-lg font-bold">Receipts</h1>
         <button type="button" className={action} onClick={onBack}>Back to order</button></div>
-      <p className="mt-1 text-sm text-pos-secondary">Find and reprint saved receipts. Your active cart stays in place.</p>
+      <p className="mt-1 text-sm text-pos-secondary">Open a saved receipt to reprint it or record a return.</p>
     </div>
     <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4" tabIndex={0} role="region" aria-label="Receipt search and results">
       <form onSubmit={event => { event.preventDefault(); void load(filters); }} className="flex flex-wrap items-end gap-3">
@@ -72,9 +82,15 @@ export function ReceiptsView({ onOpenReceipt, onBack }: { onOpenReceipt: (order:
       {!busy && searched && !rows.length && !error && <p role="status">No saved receipts found. Check the date, order reference or token.</p>}
       {rows.length > 0 && <ul className="divide-y divide-pos-divider border-y border-pos-divider">
         {rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0"><p className="break-all font-semibold">{row.orderNumber} <span className="text-pos-secondary">· {row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</span></p>
-            <p className="text-sm text-pos-secondary">{new Date(row.createdAt).toLocaleString(undefined, { timeZone: zone })} · {row.cashierName}</p>
-            <p className="text-sm">{formatPKR(row.totalPaisa)} · {row.paymentMethod}</p></div>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="break-all font-semibold">{row.orderNumber} <span className="text-pos-secondary">· {row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</span></p>
+              {row.status === 'refunded' && <Badge tone="danger">Refunded</Badge>}
+              {row.status === 'partially_refunded' && <Badge tone="warning">Partially Refunded</Badge>}
+            </div>
+            <p className="text-sm text-pos-secondary"><time dateTime={row.createdAt}>{formatReceiptDateTime(row.createdAt, zone)}</time> · {row.cashierName}</p>
+            <p className="text-sm">{formatPKR(row.totalPaisa)} · {row.paymentMethod}{(row.refundedPaisa ?? 0) > 0 ? ` · Refunded ${formatPKR(row.refundedPaisa!)}` : ''}</p>
+          </div>
           <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={() => void open(row.id)}>Open receipt</button>
         </li>)}
       </ul>}

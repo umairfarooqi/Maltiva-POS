@@ -7,6 +7,7 @@ import { initCheckoutOrigins } from './checkoutOrigin';
 import { initDatabaseGeneration } from './databaseGeneration';
 import { initReceiptLookup } from './receiptLookup';
 import { ensureStaffEvents } from './staffEvents';
+import { initRefundSchema } from './refundSchema';
 
 const DB_DIR = process.env.MALTIVA_POS_DB_DIR || process.cwd();
 const DB_PATH = path.join(DB_DIR, 'maltiva_pos.db');
@@ -208,6 +209,7 @@ export async function initDb() {
   initCheckoutOrigins(db);
   initDatabaseGeneration(db);
   initReceiptLookup(db);
+  initRefundSchema(db);
   console.log('Database Vault Ready.');
 }
 

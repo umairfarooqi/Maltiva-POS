@@ -35,12 +35,23 @@ describe('workflow remediation', () => {
     const nativePrint = vi.spyOn(window, 'print').mockImplementation(() => {});
     const print = vi.mocked(printReceipt); print.mockClear();
     const order = { ...saleFixture('manual-print'), persistenceState: 'pending' as const };
-    const view = render(<ThermalReceiptModal order={order} settings={INITIAL_PRINTER_SETTINGS} onClose={vi.fn()} />);
-    view.rerender(<ThermalReceiptModal order={{ ...order, persistenceState: 'saved' }} settings={INITIAL_PRINTER_SETTINGS} onClose={vi.fn()} />);
+    const close = vi.fn();
+    const view = render(<ThermalReceiptModal order={order} settings={INITIAL_PRINTER_SETTINGS} onClose={close} />);
+    view.rerender(<ThermalReceiptModal order={{ ...order, persistenceState: 'saved' }} settings={INITIAL_PRINTER_SETTINGS} onClose={close} />);
     await new Promise(resolve => setTimeout(resolve, 200));
     expect(nativePrint).not.toHaveBeenCalled(); expect(print).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Print Customer Slip' }));
     expect(print).toHaveBeenCalledWith(document.querySelector('#thermal-receipt-print-area'), '58mm');
+    expect(close).toHaveBeenCalledOnce();
+  });
+  it('keeps the receipt open if printing fails', async () => {
+    vi.mocked(printReceipt).mockRejectedValueOnce(new Error('Printer unavailable'));
+    const close = vi.fn();
+    render(<ThermalReceiptModal order={saleFixture('print-error')} settings={INITIAL_PRINTER_SETTINGS} onClose={close} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Print Customer Slip' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Printer unavailable');
+    expect(screen.getByRole('button', { name: 'Print Customer Slip' })).toBeEnabled();
+    expect(close).not.toHaveBeenCalled();
   });
   it('applies a refreshed saved width and allows a temporary preview override', async () => {
     const order = saleFixture('paper-width');

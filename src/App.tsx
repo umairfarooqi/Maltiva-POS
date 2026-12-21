@@ -1,6 +1,6 @@
 import { computeTotals } from './shared/money';
 import { formatPKR } from './utils/formatCurrency';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { Sidebar, NavTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { OrderLineView } from './components/OrderLineView';
@@ -14,6 +14,7 @@ import { SettingsView } from './components/SettingsView';
 import { StaffManagementView } from './components/StaffManagementView';
 import { VariationModal } from './components/VariationModal';
 import { ThermalReceiptModal } from './components/ThermalReceiptModal';
+import { RefundModal } from './components/RefundModal';
 import { LoginScreen } from './components/LoginScreen';
 import { CustomerDisplayWindow } from './components/CustomerDisplayWindow';
 import { PosApi, SaleResult, mergeRecoveryState } from './services/api';
@@ -111,6 +112,16 @@ export default function App() {
     } catch { return null; }
   });
   const [receiptModalOrder, setReceiptModalOrder] = useState<Order | null>(null);
+  const [receiptRefundId, setReceiptRefundId] = useState<string>();
+  const [refundTargetOrder, setRefundTargetOrder] = useState<Order | null>(null);
+  const openReceipt = (order: Order, refundId?: string) => {
+    setReceiptRefundId(refundId);
+    setReceiptModalOrder(order);
+  };
+  const closeReceipt = useCallback(() => {
+    setReceiptModalOrder(null);
+    setReceiptRefundId(undefined);
+  }, []);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState<boolean>(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
@@ -139,6 +150,8 @@ export default function App() {
         return safe;
       });
       setReceiptModalOrder(null);
+      setReceiptRefundId(undefined);
+      setRefundTargetOrder(null);
       setVariationModalProduct(null);
       setEditingCartItem(undefined);
       setCustomerConfirmation(null);
@@ -721,7 +734,7 @@ export default function App() {
       setCart([]);
       setPaymentMethod('cash');
       setIsMobileCartOpen(false);
-      setReceiptModalOrder(result.order);
+      openReceipt(result.order);
       setCustomerConfirmation(result.order);
       if (result.state === 'saved') {
         catalogRefreshPending.current = true;
@@ -822,7 +835,7 @@ export default function App() {
       synced: true,
     };
 
-    setReceiptModalOrder(tempOrder);
+    openReceipt(tempOrder);
   };
 
   // Admin CRUD Handlers
@@ -1072,7 +1085,7 @@ export default function App() {
                   canReprintLastOrder={Boolean(lastSavedOrder)}
                   onOpenPrintModal={() => {
                     if (cart.length) handleOpenPrintCurrentCart();
-                    else if (lastSavedOrder) setReceiptModalOrder(lastSavedOrder);
+                    else if (lastSavedOrder) openReceipt(lastSavedOrder);
                   }}
                   isProcessing={isProcessingOrder}
                   isMobileOpen={isMobileCartOpen}
@@ -1081,7 +1094,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'receipts' && <ReceiptsView onOpenReceipt={setReceiptModalOrder} onBack={() => setActiveTab('order_line')} />}
+            {activeTab === 'receipts' && <ReceiptsView onOpenReceipt={openReceipt} onBack={() => setActiveTab('order_line')} updatedOrder={receiptModalOrder} />}
             {activeTab === 'manage_dishes' && !catalogReady && <div role="status" className="p-4">Loading current menu… <button type="button" onClick={() => void handleManualSync()} className="underline">Retry menu loading</button></div>}
             {activeTab === 'manage_dishes' && catalogReady && (currentUser.role === 'admin' || currentUser.role === 'manager') && (
               <ManageDishesView
@@ -1107,9 +1120,10 @@ export default function App() {
                 products={products}
                 currentUser={currentUser}
                 onNavigateToTab={setActiveTab}
-                onSelectOrderPreview={order => { setReceiptModalOrder(order); }}
+                onSelectOrderPreview={openReceipt}
                 storeName={printerSettings.storeName}
                 address={printerSettings.address}
+                timeZone={printerSettings.timeZone}
               />
             )}
 
@@ -1162,12 +1176,33 @@ export default function App() {
         />
       )}
 
-      {/* Dual Slip Thermal Receipt Print Modal (Customer Slip + Kitchen Slip) */}
-      {receiptModalOrder && (
+      {receiptModalOrder && !refundTargetOrder && (
         <ThermalReceiptModal
+          key={receiptModalOrder.id}
           order={receiptModalOrder}
           settings={printerSettings}
-          onClose={() => { setReceiptModalOrder(null); }}
+          initialTab={receiptRefundId ? 'refund' : undefined}
+          initialRefundId={receiptRefundId}
+          onRequestRefund={target => setRefundTargetOrder(target)}
+          onClose={closeReceipt}
+        />
+      )}
+
+      {refundTargetOrder && currentUser && (
+        <RefundModal
+          order={refundTargetOrder}
+          currentUser={currentUser}
+          requiredPermission={printerSettings.voidOrderPermission ?? 'manager'}
+          onClose={() => setRefundTargetOrder(null)}
+          onRefunded={({ refund, order: updatedOrder }) => {
+            setRefundTargetOrder(null);
+            setOrders(previous => {
+              if (previous.some(o => o.id === updatedOrder.id)) return previous.map(o => (o.id === updatedOrder.id ? updatedOrder : o));
+              return [updatedOrder, ...previous];
+            });
+            openReceipt(updatedOrder, refund.id);
+            void refreshCatalog(sessionGeneration.current).catch(() => {});
+          }}
         />
       )}
 

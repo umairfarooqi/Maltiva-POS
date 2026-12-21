@@ -252,7 +252,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 />
               </label>
 
-              <p className="text-xs text-pos-muted">Orders open a receipt preview. Use its Print button to select a printer and print.</p>
+              <p className="text-xs text-pos-muted">Orders open a receipt preview. Print or tap Done to return to the order screen.</p>
             </div>
 
             <div className="flex items-center justify-between p-4 bg-pos-selected border border-pos-success-border rounded-md">
@@ -286,15 +286,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="space-y-4">
             <div className="p-4 bg-pos-inset rounded-md border border-pos-border space-y-4">
               <div>
-                <label className="text-xs font-bold text-pos-secondary block mb-2">Order Void Permission (unavailable)</label>
+                <label className="text-xs font-bold text-pos-secondary block mb-2">Order Refund Permission</label>
                 <div className="grid grid-cols-3 gap-2">
                   {(['admin', 'manager', 'cashier'] as const).map(role => (
                     <button
-                      disabled
+                      type="button"
+                      disabled={currentUser.role !== 'admin'}
                       key={role}
                       onClick={() => setFormData({ ...formData, voidOrderPermission: role })}
-                      className={`py-2 px-1 rounded-lg border text-xs font-bold capitalize transition-all cursor-pointer ${
-                        formData.voidOrderPermission === role
+                      className={`py-2 px-1 rounded-lg border text-xs font-bold capitalize transition-all cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed ${
+                        (formData.voidOrderPermission ?? 'manager') === role
                           ? 'border-pos-accent bg-pos-selected text-pos-accent'
                           : 'border-pos-control text-pos-secondary hover:bg-pos-inset'
                       }`}

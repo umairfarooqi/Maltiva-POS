@@ -97,7 +97,7 @@ export interface Order {
   tokenNumber: number;
   customerName?: string;
   tableName?: string;
-  status: 'pending' | 'completed' | 'in_kitchen' | 'ready' | 'served' | 'cancelled';
+  status: 'pending' | 'completed' | 'in_kitchen' | 'ready' | 'served' | 'cancelled' | 'partially_refunded' | 'refunded';
   orderType: 'take_away' | 'dine_in';
   items: OrderItem[];
   subtotalPaisa: number;
@@ -107,6 +107,9 @@ export interface Order {
   totalCostPaisa: number;
   profitPaisa: number;
   profitMarginPercent: number;
+  refundedPaisa?: number;
+  refundCount?: number;
+  refunds?: OrderRefund[];
   paymentMethod: PaymentMethod;
   cashierId: string;
   cashierName: string;
@@ -119,6 +122,62 @@ export interface Order {
   offlineQueueId?: string;
   tableId?: string;
   guestCount?: number;
+}
+
+export type RefundReasonCode =
+  | 'wrong_item'
+  | 'food_quality'
+  | 'customer_changed_mind'
+  | 'kitchen_delay'
+  | 'cashier_mistake'
+  | 'other';
+
+export type StockDisposition = 'restock' | 'waste';
+
+export type RefundPayoutMethod = 'cash' | 'card' | 'scan' | 'online';
+
+export interface OrderRefundItem {
+  id: string;
+  refundId: string;
+  orderItemId: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPricePaisa: number;
+  unitCostPaisa?: number;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  taxPaisa: number;
+  totalPaisa: number;
+  netRevenuePaisa: number;
+  costPaisa?: number;
+  stockDisposition: StockDisposition;
+}
+
+export interface OrderRefund {
+  id: string;
+  orderId: string;
+  refundNumber: string;
+  idempotencyKey: string;
+  type: 'full' | 'partial';
+  reasonCode: RefundReasonCode;
+  reasonNote?: string | null;
+  payoutMethod: RefundPayoutMethod;
+  subtotalPaisa: number;
+  discountPaisa: number;
+  taxPaisa: number;
+  totalPaisa: number;
+  netRevenuePaisa: number;
+  restockedCostPaisa?: number;
+  wastedCostPaisa?: number;
+  requestedById: string;
+  requestedByName: string;
+  approvedById: string;
+  approvedByName: string;
+  approvedByRole: UserRole;
+  createdAt: string;
+  businessDate?: string | null;
+  items: OrderRefundItem[];
 }
 
 export interface OrderItem {
@@ -134,6 +193,8 @@ export interface OrderItem {
   quantity: number;
   totalPricePaisa: number;
   totalCostPaisa: number;
+  refundedQuantity?: number;
+  refundedPaisa?: number;
   selectedVariations: SelectedVariationItem[];
   notes?: string;
   bundledProducts?: BundledProduct[];
@@ -181,6 +242,7 @@ export interface User {
 export type PaymentMethod = 'cash' | 'card' | 'online' | 'mixed' | 'scan';
 
 export interface PrinterSettings {
+  timeZone?: string;
   moneySchemaVersion?: 2;
   taxInclusive?: boolean;
   storeName: string;

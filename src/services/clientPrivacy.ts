@@ -6,6 +6,7 @@ const privateFields = new Set([
   'costPrice', 'costPricePaisa', 'cost_price_paisa', 'costDelta', 'costDeltaPaisa',
   'rawCost', 'rawCostPaisa', 'unitCost', 'unitCostPaisa', 'unit_cost_paisa',
   'totalCost', 'totalCostPaisa', 'total_cost_paisa', 'profit', 'profitPaisa',
+  'restockedCostPaisa', 'wastedCostPaisa', 'costPaisa',
   'profit_paisa', 'profitMarginPercent', 'marginBp', 'margin_bp', 'lineCosts',
 ]);
 export function checkoutData<T>(value: T): T {

@@ -12,8 +12,10 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { Order, Product, User } from '../types/pos';
+import { orderNetTotalPaisa, orderRefundedPaisa } from '../shared/refundMath';
 import { dateRange } from '../utils/dateRange';
 import { formatPKR } from '../utils/formatCurrency';
+import { formatReceiptDateTime } from '../utils/receiptDateTime';
 import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
@@ -27,6 +29,7 @@ interface DashboardViewProps {
   onSelectOrderPreview?: (order: Order) => void;
   storeName?: string;
   address?: string;
+  timeZone?: string;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
@@ -37,6 +40,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectOrderPreview,
   storeName = 'Maltiva Crust',
   address = 'Phase 3 DHA Lahore',
+  timeZone,
 }) => {
   const [dateFilter, setDateFilter] = useState<'today' | 'yesterday' | 'week' | 'month' | 'custom'>('today');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'card' | 'scan' | 'other'>('all');
@@ -52,22 +56,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const range = dateRange(dateFilter, customStartDate, customEndDate, now);
   const todayRange = dateRange('today', '', '', now);
   const yesterdayRange = dateRange('yesterday', '', '', now);
-  const startOfToday = todayRange.start;
-  const startOfYesterday = yesterdayRange.start;
-
-  // Filter Orders
-  const filteredOrders = orders.filter(order => {
-    if (order.status === 'cancelled' || order.persistenceState !== 'saved') return false;
-
-    // Payment Filter
-    if (paymentFilter === 'other' ? ['cash', 'card', 'scan'].includes(order.paymentMethod) : paymentFilter !== 'all' && order.paymentMethod !== paymentFilter) {
-      return false;
-    }
-
-    const orderTime = new Date(order.createdAt).getTime();
-
-    return !range.error && orderTime >= range.start && orderTime < range.end;
-  });
+  const savedOrders = orders.filter(order => order.status !== 'cancelled' && order.persistenceState === 'saved');
+  const matchesMethod = (method: typeof paymentFilter, payment: string) =>
+    method === 'all' || (method === 'other' ? !['cash', 'card', 'scan'].includes(payment) : method === payment);
+  const inRange = (date: string, period: typeof range) => {
+    const time = Date.parse(date);
+    return !period.error && time >= period.start && time < period.end;
+  };
+  const filteredOrders = savedOrders.filter(order => inRange(order.createdAt, range) && matchesMethod(paymentFilter, order.paymentMethod));
 
   // Pagination bounds DOM work only. Every metric below uses the complete filtered history.
   const pageCount = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
@@ -75,31 +71,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const pageOrders = filteredOrders.slice(page * pageSize, (page + 1) * pageSize);
   const changePage = (next: number) => setPagination({ filter: filterKey, page: next });
 
-  // Calculate Metrics
-  const totalSales = filteredOrders.reduce((sum, o) => sum + o.totalPaisa, 0);
-  const totalRawCost = filteredOrders.reduce((sum, o) => sum + (o.totalCostPaisa || 0), 0);
+  const paymentTotals = (period: typeof range, method: typeof paymentFilter) => {
+    let sales = 0;
+    let refunds = 0;
+    for (const order of savedOrders) {
+      if (inRange(order.createdAt, period) && matchesMethod(method, order.paymentMethod)) {
+        sales += order.totalPaisa;
+        if (!order.refunds?.length) refunds += orderRefundedPaisa(order);
+      }
+      for (const refund of order.refunds ?? []) {
+        if (inRange(refund.createdAt, period) && matchesMethod(method, refund.payoutMethod)) refunds += refund.totalPaisa;
+      }
+    }
+    return { net: sales - refunds, refunds };
+  };
+
+  const { net: totalSales, refunds: totalRefunds } = paymentTotals(range, paymentFilter);
+  const registerTotal = filteredOrders.reduce((sum, order) => sum + orderNetTotalPaisa(order), 0);
   const totalOrdersCount = filteredOrders.length;
-  const averageOrderValue = totalOrdersCount > 0 ? Math.round(totalSales / totalOrdersCount) : 0;
+  const averageOrderValue = totalOrdersCount > 0 ? Math.round(registerTotal / totalOrdersCount) : 0;
 
   const cashOrders = filteredOrders.filter(o => o.paymentMethod === 'cash');
   const scanOrders = filteredOrders.filter(o => o.paymentMethod === 'scan');
-  const scanTotal = scanOrders.reduce((sum, o) => sum + o.totalPaisa, 0);
   const cardOrders = filteredOrders.filter(o => o.paymentMethod === 'card');
 
-  const cashTotal = cashOrders.reduce((sum, o) => sum + o.totalPaisa, 0);
-  const cardTotal = cardOrders.reduce((sum, o) => sum + o.totalPaisa, 0);
-
-  // Today vs Yesterday sales for quick growth comparison
-  const todayOnlySales = orders
-    .filter(o => new Date(o.createdAt).getTime() >= startOfToday && new Date(o.createdAt).getTime() < todayRange.end && o.status !== 'cancelled' && o.persistenceState === 'saved')
-    .reduce((sum, o) => sum + o.totalPaisa, 0);
-
-  const yesterdayOnlySales = orders
-    .filter(o => {
-      const t = new Date(o.createdAt).getTime();
-      return t >= startOfYesterday && t < startOfToday && o.status !== 'cancelled' && o.persistenceState === 'saved';
-    })
-    .reduce((sum, o) => sum + o.totalPaisa, 0);
+  const netByMethod = (method: typeof paymentFilter) => paymentFilter === 'all' || paymentFilter === method
+    ? paymentTotals(range, method).net : 0;
+  const cashTotal = netByMethod('cash');
+  const cardTotal = netByMethod('card');
+  const scanTotal = netByMethod('scan');
+  const otherTotal = netByMethod('other');
+  const todayOnlySales = paymentTotals(todayRange, 'all').net;
+  const yesterdayOnlySales = paymentTotals(yesterdayRange, 'all').net;
 
   return (
     <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 select-none bg-pos-canvas">
@@ -220,6 +223,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {dateFilter === 'today'
               ? `Today: ${formatPKR(todayOnlySales)} vs Yest: ${formatPKR(yesterdayOnlySales)}`
               : `Calculated from ${totalOrdersCount} completed orders`}
+            {totalRefunds > 0 && ` • Refunds: -${formatPKR(totalRefunds)}`}
           </p>
         </div>
 
@@ -282,7 +286,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-pos-border pb-3 text-sm text-pos-secondary">
         <span>Scan payments ({scanOrders.length} orders)</span><strong className="text-pos-text">{formatPKR(scanTotal)}</strong>
       </div>
-      {filteredOrders.some(order => !['cash', 'card', 'scan'].includes(order.paymentMethod)) && <p className="text-sm text-pos-secondary">Other / legacy payments: <strong>{formatPKR(filteredOrders.filter(order => !['cash', 'card', 'scan'].includes(order.paymentMethod)).reduce((sum, order) => sum + order.totalPaisa, 0))}</strong></p>}
+      {(otherTotal !== 0 || filteredOrders.some(order => matchesMethod('other', order.paymentMethod))) && <p className="text-sm text-pos-secondary">Other payments: <strong>{formatPKR(otherTotal)}</strong></p>}
       {/* Filtered Orders Breakdown Table */}
       <div className="pos-panel overflow-hidden">
         <div className="p-4 border-b border-pos-border flex items-center justify-between">
@@ -296,7 +300,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <Badge tone="accent" className="py-1 text-sm font-semibold">
-            Total: {formatPKR(totalSales)}
+            Total: {formatPKR(registerTotal)}
           </Badge>
         </div>
 
@@ -321,7 +325,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <tr>
                   <th className="p-4">Token #</th>
                   <th className="p-4">Order #</th>
-                  <th className="p-4">Time</th>
+                  <th className="p-4">Date and time</th>
                   <th className="p-4">Cashier</th>
                   <th className="p-4">Items Summary</th>
                   <th className="p-4">Payment</th>
@@ -338,10 +342,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </span>
                     </td>
                     <td className="p-4 tabular-nums font-bold text-pos-secondary">
-                      {order.orderNumber}
+                      <div>{order.orderNumber}</div>
+                      {(order.status === 'refunded' || order.status === 'partially_refunded') && (
+                        <Badge tone={order.status === 'refunded' ? 'danger' : 'warning'} className="mt-1">
+                          {order.status === 'refunded' ? 'Refunded' : 'Part. Refunded'}
+                        </Badge>
+                      )}
                     </td>
                     <td className="p-4 text-pos-muted tabular-nums">
-                      {new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      <time dateTime={order.createdAt}>{formatReceiptDateTime(order.createdAt, timeZone)}</time>
                     </td>
                     <td className="p-4 text-pos-secondary font-medium">
                       {order.cashierName}
@@ -355,7 +364,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </Badge>
                     </td>
                     <td className="p-4 text-right font-bold tabular-nums text-pos-text text-sm">
-                      {formatPKR(order.totalPaisa)}
+                      <div>{formatPKR(orderNetTotalPaisa(order))}</div>
+                      {orderRefundedPaisa(order) > 0 && (
+                        <div className="text-xs font-normal text-pos-danger-text">
+                          -{formatPKR(orderRefundedPaisa(order))} refunded
+                        </div>
+                      )}
                     </td>
                     <td className="p-4 text-center">
                       {onSelectOrderPreview && (

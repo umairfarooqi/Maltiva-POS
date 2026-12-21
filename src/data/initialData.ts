@@ -404,6 +404,7 @@ export const INITIAL_PRINTER_SETTINGS: PrinterSettings = {
   headerMessage: 'Maltiva Crust - Phase 3 DHA Lahore',
   footerMessage: 'Thank you for dining with us! WhatsApp: 03444757082',
   taxBp: 0,
+  voidOrderPermission: 'manager',
   enableCustomerDisplay: true,
   dualScreenCustomerDisplay: true,
   customerDisplayGreeting: 'Welcome to Maltiva Crust! Fast Food That Hits Different🔥',

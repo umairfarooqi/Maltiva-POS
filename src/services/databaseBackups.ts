@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { databaseGeneration } from './databaseGeneration';
+import { initRefundSchema } from './refundSchema';
 
 type Db = InstanceType<typeof Database>;
 const MAX_BYTES = 64 * 1024 * 1024;
@@ -29,20 +30,28 @@ function revision(db: Db) {
 }
 /** A damaged or unrelated file makes SQLite itself throw. That is a problem with the
  * chosen file, not a server failure, so answer with a clear 400 instead. */
-function verify(file: string, live: Db) {
-  try { return inspect(file, live); }
+function verify(file: string, live: Db, upgradeRefundSchema = false) {
+  try { return inspect(file, live, upgradeRefundSchema); }
   catch (error: any) {
     if (error?.status || !String(error?.code || '').startsWith('SQLITE_')) throw error;
     fail('This file is damaged or is not a Maltiva POS backup.');
   }
 }
-function inspect(file: string, live: Db) {
-  const source = new Database(file, { readonly: true, fileMustExist: true });
+function inspect(file: string, live: Db, upgradeRefundSchema: boolean) {
+  const source = new Database(file, { readonly: !upgradeRefundSchema, fileMustExist: true });
   try {
     source.pragma('trusted_schema=OFF');
     if (source.pragma('integrity_check', { simple: true }) !== 'ok') fail('Backup integrity check failed.');
-    if (schema(source) !== schema(live)) fail('This backup uses a different database version. Use a backup from this POS version.');
     if (source.prepare("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') OR sql LIKE 'CREATE VIRTUAL%' LIMIT 1").get()) fail('Unsupported database objects in backup.');
+    const liveSchema = schema(live);
+    if (schema(source) !== liveSchema) {
+      if (upgradeRefundSchema && !tables(source).includes('order_refunds')) {
+        // Apply only the additive refund migration to the private upload, then require a full schema match.
+        source.pragma('journal_mode=DELETE');
+        initRefundSchema(source);
+      }
+      if (schema(source) !== liveSchema) fail('This backup uses a different database version. Use a backup from this POS version.');
+    }
     if (source.pragma('foreign_key_check').length) fail('Backup contains broken data relationships.');
     const administrators = source.prepare("SELECT username,name FROM users WHERE role='admin' AND active=1 AND length(password)>0").all();
     if (!administrators.length) fail('Backup must contain an active administrator with a password.');
@@ -54,7 +63,7 @@ function durableWrite(file: string, bytes: Buffer) {
   try { fs.writeFileSync(descriptor, bytes); fs.fsyncSync(descriptor); }
   finally { fs.closeSync(descriptor); }
 }
-type Preview = { file: string; digest: string; session: string; revision: string; expiresAt: number; summary: ReturnType<typeof verify> };
+type Preview = { file: string; digest: string; stagedDigest: string; session: string; revision: string; expiresAt: number; summary: ReturnType<typeof verify> };
 
 /** Never imports db.ts: tests and callers must explicitly select the database. */
 export class DatabaseBackups {
@@ -129,8 +138,9 @@ export class DatabaseBackups {
     const file = path.join(this.staging, `${randomUUID()}.upload`);
     try {
       durableWrite(file, bytes);
-      const summary = verify(file, this.db), token = randomUUID(), sha256 = digest(bytes);
-      this.previews.set(token, { file, digest: sha256, session, revision: revision(this.db), expiresAt: Date.now() + TTL, summary });
+      const summary = verify(file, this.db, true), token = randomUUID(), sha256 = digest(bytes);
+      const stagedDigest = digest(fs.readFileSync(file));
+      this.previews.set(token, { file, digest: sha256, stagedDigest, session, revision: revision(this.db), expiresAt: Date.now() + TTL, summary });
       return { token, sha256, expiresAt: Date.now() + TTL, backup: summary, current: { counts: counts(this.db) } };
     } catch (error) { this.removeStaged(file); throw error; }
   }
@@ -145,7 +155,7 @@ export class DatabaseBackups {
     const synchronous = this.db.pragma('synchronous', { simple: true });
     let attached = false;
     try {
-      if (digest(fs.readFileSync(preview.file)) !== preview.digest) fail('The previewed file changed. Select the backup again.', 409);
+      if (digest(fs.readFileSync(preview.file)) !== preview.stagedDigest) fail('The previewed file changed. Select the backup again.', 409);
       verify(preview.file, this.db);
       this.db.prepare('ATTACH DATABASE ? AS restore_source').run(preview.file); attached = true;
       this.db.pragma('foreign_keys=OFF');

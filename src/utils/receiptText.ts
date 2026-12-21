@@ -1,8 +1,10 @@
-import type { Order, PrinterSettings } from '../types/pos';
+import type { Order, OrderRefund, PrinterSettings } from '../types/pos';
+import { REFUND_REASONS } from '../shared/refundMath';
 import { formatPKR } from './formatCurrency';
 import { assignedPickupToken } from './orderReference';
+import { formatReceiptDateTime } from './receiptDateTime';
 
-export function receiptText(order: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen'): string {
+export function receiptText(order: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen' | 'refund', refund: OrderRefund | undefined = order.refunds?.at(-1)): string {
   const columns = paperWidth === '58mm' ? 32 : 42;
   const length = (text: string) => Array.from(text).length;
   const wrap = (text: string, width: number): string[] => text.split(/\r?\n/).flatMap(paragraph => {
@@ -29,9 +31,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     lines.push(last + ' '.repeat(columns - length(last) - length(value)) + value);
   };
   const rule = (char = '-') => lines.push(char.repeat(columns));
-  const date = new Date(order.createdAt);
-  const dateText = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const time = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  const dateTime = formatReceiptDateTime(order.createdAt, settings.timeZone);
   const assignedToken = assignedPickupToken(order);
   const token = assignedToken ?? 'Awaiting save';
   const referenceLabel = assignedToken === null ? 'REFERENCE' : 'ORDER';
@@ -55,7 +55,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     rule();
     add(`TOKEN #: ${token} [TAKEAWAY]`);
     add(`${referenceLabel}: ${order.orderNumber}`);
-    add(`DATE: ${dateText} ${time}`);
+    add(`DATE: ${dateTime}`);
     add(`CASHIER: ${order.cashierName}`);
     rule(); row('QTY ITEM', 'AMOUNT'); rule();
     order.items.forEach(item => { row(`${item.quantity}x ${item.productName}`, formatPKR(item.totalPricePaisa)); details(item); });
@@ -67,9 +67,33 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
       row('CASH RECEIVED:', formatPKR(order.cashTenderedPaisa));
       if (order.changeDuePaisa != null) row('CHANGE:', formatPKR(order.changeDuePaisa));
     }
+    if ((order.refundedPaisa ?? 0) > 0) {
+      row('REFUNDED:', `-${formatPKR(order.refundedPaisa!)}`);
+      row('NET PAID:', formatPKR(Math.max(0, order.totalPaisa - order.refundedPaisa!)));
+    }
     rule(); center(`Thank you for ordering at ${settings.storeName || 'Maltiva Crust'}!`);
     center('Fresh food. Clear pickup.');
     if (settings.whatsApp) center(`Order / WhatsApp: ${settings.whatsApp}`);
+    rule('=');
+  }
+  if (slip === 'refund' && refund) {
+    const reasonLabel = REFUND_REASONS.find(r => r.code === refund.reasonCode)?.label || refund.reasonCode;
+    rule('=');
+    center(settings.storeName || 'Maltiva Crust');
+    center('*** REFUND CREDIT NOTE ***');
+    rule();
+    add(`REFUND #: ${refund.refundNumber}`);
+    add(`ORIG ORDER: ${order.orderNumber}`);
+    add(`DATE: ${formatReceiptDateTime(refund.createdAt, settings.timeZone)}`);
+    add(`REQUESTED BY: ${refund.requestedByName}`);
+    add(`APPROVED BY: ${refund.approvedByName}`);
+    add(`REASON: ${reasonLabel}`);
+    if (refund.reasonNote) add(`NOTE: ${refund.reasonNote}`);
+    rule(); row('QTY RETURNED', 'CREDIT'); rule();
+    refund.items.forEach(ri => row(`${ri.quantity}x ${ri.productName}`, `-${formatPKR(ri.totalPaisa)}`));
+    rule();
+    row('REFUND TOTAL:', `-${formatPKR(refund.totalPaisa)}`);
+    row('PAYOUT MODE:', refund.payoutMethod.toUpperCase());
     rule('=');
   }
   if (slip === 'both' || slip === 'kitchen') {
@@ -78,7 +102,8 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     if (status) add(status);
     center('*** KITCHEN SLIP - TAKEAWAY ***');
     center(`TOKEN #: ${token}`);
-    add(`${referenceLabel}: ${order.orderNumber} | TIME: ${time}`);
+    add(`${referenceLabel}: ${order.orderNumber}`);
+    add(`DATE: ${dateTime}`);
     add(`CASHIER: ${order.cashierName}`);
     rule(); add('QTY PREPARATION ITEM'); rule();
     order.items.forEach(item => { add(`[ ] ${item.quantity}x ${item.productName.toUpperCase()}`); details(item, true); });
