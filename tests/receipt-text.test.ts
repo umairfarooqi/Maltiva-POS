@@ -27,4 +27,14 @@ describe('receipt text width', () => {
     expect(receiptText(order, INITIAL_PRINTER_SETTINGS, '58mm', 'customer')).not.toContain('KITCHEN SLIP');
     expect(receiptText(order, INITIAL_PRINTER_SETTINGS, '58mm', 'kitchen')).not.toContain('TOTAL PAYABLE');
   });
+
+  it('labels copied kitchen reprints and offline copies', () => {
+    const order = saleFixture('kitchen-reprint');
+    const kitchen = receiptText(order, INITIAL_PRINTER_SETTINGS, '58mm', 'kitchen', undefined, 'reprint');
+    expect(kitchen).toContain('REPRINT');
+    expect(kitchen).not.toContain('OFFLINE COPY');
+    const customer = receiptText(order, INITIAL_PRINTER_SETTINGS, '58mm', 'customer', undefined, 'offline');
+    expect(customer).toContain('OFFLINE COPY');
+    expect(customer).not.toContain('REPRINT');
+  });
 });

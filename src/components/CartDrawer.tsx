@@ -28,6 +28,7 @@ interface CartDrawerProps {
   onPlaceOrder: (cashTenderedPaisa: number, paymentMethod: PaymentMethod) => void;
   onOpenPrintModal: () => void;
   canReprintLastOrder?: boolean;
+  openingLastReceipt?: boolean;
   isProcessing: boolean;
   isMobileOpen?: boolean;
   onCloseMobile?: () => void;
@@ -49,6 +50,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onPlaceOrder,
   onOpenPrintModal,
   canReprintLastOrder = false,
+  openingLastReceipt = false,
   isProcessing,
   isMobileOpen = false,
   onCloseMobile,
@@ -271,12 +273,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         <div className="flex items-center gap-2 pt-0.5">
           <button
             type="button"
-            disabled={isProcessing || (cart.length === 0 && !canReprintLastOrder)}
+            disabled={isProcessing || (cart.length === 0 && (!canReprintLastOrder || openingLastReceipt))}
             onClick={onOpenPrintModal}
             className="pos-panel h-pos-touch px-3.5 hover:bg-pos-raised text-pos-secondary hover:text-pos-text text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 active:scale-95"
           >
             <Printer className="w-4 h-4" />
-            <span>{cart.length === 0 && canReprintLastOrder ? 'Last receipt' : 'Print'}</span>
+            <span>{cart.length > 0 || !canReprintLastOrder ? 'Print' : openingLastReceipt ? 'Opening receipt…' : 'Last receipt'}</span>
           </button>
 
           <Button variant="primary" size="checkout"

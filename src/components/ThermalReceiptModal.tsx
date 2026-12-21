@@ -6,7 +6,7 @@ import { REFUND_REASONS } from '../shared/refundMath';
 import { formatPKR } from '../utils/formatCurrency';
 import { assignedPickupToken } from '../utils/orderReference';
 import { formatReceiptDateTime } from '../utils/receiptDateTime';
-import { receiptText } from '../utils/receiptText';
+import { KITCHEN_REPRINT_LABEL, OFFLINE_RECEIPT_LABEL, receiptText, type ReceiptCopy } from '../utils/receiptText';
 import { prepareReceiptPrint, printReceipt } from '../utils/printReceipt';
 import { Button } from './ui/Button';
 import { Select } from './ui/Field';
@@ -21,6 +21,7 @@ interface ThermalReceiptModalProps {
   onRequestRefund?: (order: Order) => void;
   initialTab?: ReceiptTab;
   initialRefundId?: string;
+  copy?: ReceiptCopy;
 }
 
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
@@ -30,11 +31,11 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   onRequestRefund,
   initialTab,
   initialRefundId,
+  copy,
 }) => {
   const [paperWidth, setPaperWidth] = useState<'80mm' | '58mm'>(settings.paperWidth || '58mm');
-  const [activeTab, setActiveTab] = useState<ReceiptTab>(
-    initialTab ?? (settings.kitchenPrinterEnabled ? 'both' : 'customer'),
-  );
+  const defaultTab = initialTab ?? (settings.kitchenPrinterEnabled && !copy ? 'both' : 'customer');
+  const [activeTab, setActiveTab] = useState<ReceiptTab>(defaultTab);
   const [copied, setCopied] = useState(false);
   const [refundId, setRefundId] = useState(initialRefundId);
 
@@ -45,13 +46,9 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     setPaperWidth(settings.paperWidth || '58mm');
   }, [settings.paperWidth]);
   useEffect(() => {
-    if (initialTab) {
-      setActiveTab(initialTab);
-    } else {
-      setActiveTab(settings.kitchenPrinterEnabled ? 'both' : 'customer');
-    }
+    setActiveTab(defaultTab);
     setRefundId(initialRefundId);
-  }, [order?.id, initialTab, initialRefundId, settings.kitchenPrinterEnabled]);
+  }, [order?.id, defaultTab, initialRefundId]);
 
   useEffect(() => {
     let restore: (() => void) | undefined;
@@ -82,11 +79,13 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const isPending = order.persistenceState === 'pending';
   const isDraft = order.persistenceState === 'draft';
   const isRejected = order.persistenceState === 'rejected';
+  const offlineCopy = copy === 'offline';
   const refunds = order.refunds ?? [];
   const refund = refunds.find(entry => entry.id === refundId) ?? refunds.at(-1);
   const refundReason = refund && (REFUND_REASONS.find(reason => reason.code === refund.reasonCode)?.label ?? refund.reasonCode);
   const canRefund = Boolean(
     onRequestRefund
+    && !offlineCopy
     && order.persistenceState === 'saved'
     && order.status !== 'cancelled'
     && order.status !== 'refunded'
@@ -105,6 +104,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             : '';
 
   const orderDateTime = formatReceiptDateTime(order.createdAt, settings.timeZone);
+  const printStatus = [offlineCopy ? OFFLINE_RECEIPT_LABEL : '', persistenceLabel].filter(Boolean).join(' • ');
 
   const handlePrint = async () => {
     if (!printArea.current || isPrinting) return;
@@ -119,7 +119,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(receiptText(order, settings, paperWidth, activeTab, refund));
+    navigator.clipboard.writeText(receiptText(order, settings, paperWidth, activeTab, refund, copy));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -136,6 +136,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
           closeLabel="Close receipt preview"
           closeDisabled={isPrinting}
         />
+        {offlineCopy && <p className="mt-2 text-sm text-pos-warning-text">Offline copy. Reopen when the server is available to check for refunds.</p>}
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
           {/* Slip Filter Tabs */}
@@ -187,7 +188,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             className={`bg-pos-surface p-6 font-mono text-pos-text text-xs border border-pos-border rounded-md print:border-none print:shadow-none ${paperWidth === '80mm' ? 'w-full max-w-[340px]' : 'w-full max-w-[260px]'
               }`}
           >
-            {persistenceLabel && <p className="border-b border-dashed border-pos-control pb-2 mb-2 text-center font-bold">{persistenceLabel}</p>}
+            {printStatus && <p className="border-b border-dashed border-pos-control pb-2 mb-2 text-center font-bold">{printStatus}</p>}
             <div className="text-center pb-3 border-b-2 border-dashed border-pos-control">
               <span className="text-xs uppercase font-bold tracking-widest text-pos-accent block mb-1">
                 Customer Receipt
@@ -330,11 +331,12 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             className={`bg-pos-surface p-6 font-mono text-pos-text text-xs border border-pos-border rounded-md print:border-none print:shadow-none ${paperWidth === '80mm' ? 'w-full max-w-[340px]' : 'w-full max-w-[260px]'
               }`}
           >
-            {persistenceLabel && <p className="border-b border-dashed border-pos-control pb-2 mb-2 text-center font-bold">{persistenceLabel}</p>}
+            {printStatus && <p className="border-b border-dashed border-pos-control pb-2 mb-2 text-center font-bold">{printStatus}</p>}
             <div className="text-center pb-2 border-b-2 border-pos-control">
               <span className="text-xs font-black uppercase tracking-wider block bg-pos-strong text-pos-strong-text py-1 rounded">
                 *** KITCHEN ORDER SLIP ***
               </span>
+              {copy && <p className="mt-1 font-black">{KITCHEN_REPRINT_LABEL}</p>}
               <p className="text-xs font-bold text-pos-secondary mt-1 uppercase">
                 TAKEAWAY COUNTER
               </p>
@@ -409,6 +411,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             className={`bg-pos-surface p-6 font-mono text-pos-text text-xs border border-pos-border rounded-md print:border-none print:shadow-none ${paperWidth === '80mm' ? 'w-full max-w-[340px]' : 'w-full max-w-[260px]'}`}
           >
             <div className="text-center pb-3 border-b-2 border-dashed border-pos-control">
+              {offlineCopy && <p className="font-bold">{OFFLINE_RECEIPT_LABEL}</p>}
               <span className="text-xs uppercase font-bold tracking-widest text-pos-danger-text block mb-1">
                 Refund Credit Note
               </span>

@@ -4,7 +4,11 @@ import { formatPKR } from './formatCurrency';
 import { assignedPickupToken } from './orderReference';
 import { formatReceiptDateTime } from './receiptDateTime';
 
-export function receiptText(order: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen' | 'refund', refund: OrderRefund | undefined = order.refunds?.at(-1)): string {
+export type ReceiptCopy = 'reprint' | 'offline';
+export const OFFLINE_RECEIPT_LABEL = 'OFFLINE COPY';
+export const KITCHEN_REPRINT_LABEL = 'REPRINT — CHECK BEFORE PREPARING';
+
+export function receiptText(order: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen' | 'refund', refund: OrderRefund | undefined = order.refunds?.at(-1), copy?: ReceiptCopy): string {
   const columns = paperWidth === '58mm' ? 32 : 42;
   const length = (text: string) => Array.from(text).length;
   const wrap = (text: string, width: number): string[] => text.split(/\r?\n/).flatMap(paragraph => {
@@ -46,6 +50,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
 
   if (slip === 'both' || slip === 'customer') {
     rule('=');
+    if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     if (status) add(status);
     center(settings.storeName || 'Maltiva Crust');
     center('COUNTER TAKEAWAY');
@@ -79,6 +84,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
   if (slip === 'refund' && refund) {
     const reasonLabel = REFUND_REASONS.find(r => r.code === refund.reasonCode)?.label || refund.reasonCode;
     rule('=');
+    if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     center(settings.storeName || 'Maltiva Crust');
     center('*** REFUND CREDIT NOTE ***');
     rule();
@@ -99,8 +105,10 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
   if (slip === 'both' || slip === 'kitchen') {
     if (slip === 'both') { lines.push(''); center('--- TEAR HERE ---'); lines.push(''); }
     rule('=');
+    if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     if (status) add(status);
     center('*** KITCHEN SLIP - TAKEAWAY ***');
+    if (copy) center(KITCHEN_REPRINT_LABEL);
     center(`TOKEN #: ${token}`);
     add(`${referenceLabel}: ${order.orderNumber}`);
     add(`DATE: ${dateTime}`);

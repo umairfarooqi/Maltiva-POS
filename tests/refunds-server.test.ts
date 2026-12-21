@@ -306,5 +306,32 @@ describe('refund math and server API', () => {
       });
       expect(cashierDirect.status).toBe(201);
     }, 15000);
+
+    it('keeps the order and payment unchanged when a removed product cannot be restocked', async () => {
+      const order = await placeOrder('removed-product', 1);
+      const line = order.items[0];
+      const deletion = await server.request(`/api/products/${line.productId}`, { method: 'DELETE' });
+      expect(deletion.ok).toBe(true);
+
+      const refund = (stockDisposition: 'restock' | 'waste') => server.request(`/api/orders/${order.id}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': 'removed-product-refund' },
+        body: JSON.stringify({
+          items: [{ orderItemId: line.id, quantity: 1, stockDisposition }],
+          reasonCode: 'wrong_item',
+          payoutMethod: 'cash',
+          expectedRefundCount: 0,
+        }),
+      });
+      const rejected = await refund('restock');
+      expect(rejected.status).toBe(409);
+      expect(await rejected.json()).toMatchObject({ code: 'RESTOCK_ITEM_REMOVED' });
+      expect(db.prepare('SELECT refund_count FROM orders WHERE id=?').get(order.id)).toEqual({ refund_count: 0 });
+      expect(db.prepare('SELECT amount_paisa FROM payments WHERE order_id=?').all(order.id)).toEqual([{ amount_paisa: order.totalPaisa }]);
+
+      const recorded = await refund('waste');
+      expect(recorded.status).toBe(201);
+      expect((await recorded.json()).refund).toMatchObject({ restockedCostPaisa: 0, wastedCostPaisa: order.totalCostPaisa });
+    }, 15000);
   });
 });

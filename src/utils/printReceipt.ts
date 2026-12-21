@@ -5,6 +5,7 @@ function receiptLayout(paperWidth: '58mm' | '80mm'): string {
     #thermal-receipt-print-area > div { width: 100% !important; max-width: none !important; flex-shrink: 0; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: var(--pos-print-paper) !important; box-shadow: none !important; }
     #thermal-receipt-print-area, #thermal-receipt-print-area * { visibility: visible !important; color: #000 !important; background: #fff !important; border-color: #000 !important; opacity: 1 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     #thermal-receipt-print-area strong, #thermal-receipt-print-area b, #thermal-receipt-print-area .font-bold, #thermal-receipt-print-area .font-extrabold, #thermal-receipt-print-area .font-black { font-weight: 800 !important; }
+    #thermal-receipt-print-area :is(.text-xs, [class~="text-[10px]"], [class~="text-[11px]"]) { font-size: 14px !important; line-height: 1.25 !important; }
   `;
 }
 

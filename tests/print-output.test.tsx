@@ -91,6 +91,7 @@ describe('print output', () => {
     act(() => window.dispatchEvent(new Event('beforeprint')));
     expect(document.head.querySelectorAll('style')).toHaveLength(originalStyles + 1);
     expect(document.head.lastElementChild?.textContent).toContain('size: 58mm');
+    expect(document.head.lastElementChild?.textContent).toContain('font-size: 14px !important');
     act(() => window.dispatchEvent(new Event('afterprint')));
     expect(document.head.querySelectorAll('style')).toHaveLength(originalStyles);
     act(() => window.dispatchEvent(new Event('beforeprint')));

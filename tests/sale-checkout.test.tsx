@@ -40,6 +40,10 @@ beforeEach(async () => {
     }
     if (url === '/api/data') return json({ categories: INITIAL_CATEGORIES, products: INITIAL_PRODUCTS, orders: committed, tables: [], users: INITIAL_USERS, printerSettings: INITIAL_PRINTER_SETTINGS, inventoryLogs: [] });
     if (url === '/api/data?scope=catalog') return json({ categories: INITIAL_CATEGORIES, products: INITIAL_PRODUCTS, printerSettings: INITIAL_PRINTER_SETTINGS, historyIncluded: false });
+    if (url.startsWith('/api/receipts/')) {
+      const order = committed.find(candidate => url === `/api/receipts/${candidate.id}`);
+      return order ? json({ ...order, persistenceState: 'saved' }) : json({ error: 'Saved receipt not found.' }, 404);
+    }
     if (url.startsWith('/api/orders/pending-status')) {
       if (outcome === 'pending') throw new TypeError('Server stopped');
       return json({ savedOrders: [], pendingKeys: [] });
@@ -196,13 +200,63 @@ describe('phase 1 cashier decisions', () => {
     await waitFor(() => expect(printReceipt).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
     expect(screen.getByText('Cart is empty')).toBeVisible();
+    Object.assign(committed[0], { status: 'partially_refunded', refundedPaisa: 10000, refundCount: 1 });
     await user.click(screen.getByRole('button', { name: 'Last receipt' }));
-    expect(screen.getByRole('dialog', { name: 'Receipt preview' })).toHaveTextContent(original.orderNumber);
+    const preview = await screen.findByRole('dialog', { name: 'Receipt preview' });
+    expect(preview).toHaveTextContent(original.orderNumber);
+    expect(preview).toHaveTextContent('PARTIALLY REFUNDED');
+    expect(preview).not.toHaveTextContent('REPRINT');
+    await user.click(within(preview).getByRole('button', { name: 'Kitchen Slip (KOT)' }));
+    expect(preview).toHaveTextContent('REPRINT — CHECK BEFORE PREPARING');
+    await user.click(within(preview).getByRole('button', { name: 'Customer Slip' }));
     await user.click(screen.getByRole('button', { name: 'Print Customer Slip' }));
     await waitFor(() => expect(printReceipt).toHaveBeenCalledTimes(3));
     expect(requests).toHaveLength(1); expect(committed).toHaveLength(1);
     expect(PosStorage.getOrders()[0]).toMatchObject({ id: original.id, idempotencyKey: original.idempotencyKey,
       orderNumber: original.orderNumber, tokenNumber: original.tokenNumber, persistenceState: 'saved' });
+  }, 15000);
+
+  it('labels a locally saved last receipt when offline and shows an error for a missing server receipt', async () => {
+    const user = await checkout();
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const transport = globalThis.fetch;
+    let offline = false;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (!url.startsWith('/api/receipts/')) return transport(url, init);
+      if (offline) throw new TypeError('POS server unavailable');
+      return json({ error: 'Saved receipt not found.' }, 404);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Last receipt' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Saved receipt not found');
+    expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
+    offline = true;
+    await user.click(screen.getByRole('button', { name: 'Last receipt' }));
+    const preview = await screen.findByRole('dialog', { name: 'Receipt preview' });
+    expect(within(preview).getByRole('region', { name: 'Receipt contents' })).toHaveTextContent('OFFLINE COPY');
+    expect(within(preview).queryByRole('button', { name: 'Refund / Return' })).not.toBeInTheDocument();
+    expect(requests).toHaveLength(1);
+  }, 15000);
+
+  it('does not interrupt a new cart with a delayed last receipt', async () => {
+    const user = await checkout();
+    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    const transport = globalThis.fetch;
+    let receiptSignal: AbortSignal | null | undefined;
+    let resolve!: (response: Response) => void;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (!url.startsWith('/api/receipts/')) return transport(url, init);
+      receiptSignal = init?.signal;
+      return new Promise<Response>(done => { resolve = done; });
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Last receipt' }));
+    expect(screen.getByRole('button', { name: 'Opening receipt…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: INITIAL_PRODUCTS[0].name }));
+    expect(receiptSignal?.aborted).toBe(true);
+    await act(async () => resolve(json({ ...committed[0], persistenceState: 'saved' })));
+    expect(screen.getByRole('button', { name: 'Complete Order (Cash)' })).toBeEnabled();
+    expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
   }, 15000);
 
   it('shows an ownership-blocked sale while allowing a new order to be entered', async () => {

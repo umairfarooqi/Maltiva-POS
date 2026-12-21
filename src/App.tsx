@@ -19,10 +19,12 @@ import { LoginScreen } from './components/LoginScreen';
 import { CustomerDisplayWindow } from './components/CustomerDisplayWindow';
 import { PosApi, SaleResult, mergeRecoveryState } from './services/api';
 import { PendingOutbox } from './services/pendingOutbox';
+import { ReceiptsApi, ReceiptOfflineError } from './services/receiptsApi';
 import { PosStorage } from './services/storage';
 import { checkoutCart, checkoutData } from './services/clientPrivacy';
 import { captureSession, SESSION_ENDED, endSession, flushSessionRevocations } from './services/session';
 import { DEFAULT_UNCATEGORIZED_CATEGORY, normalizeProduct } from './utils/normalizeProduct';
+import type { ReceiptCopy } from './utils/receiptText';
 import {
   Product,
   Category,
@@ -111,21 +113,53 @@ export default function App() {
       return stored?.id && ['saved', 'pending', 'rejected'].includes(stored.persistenceState) ? stored : null;
     } catch { return null; }
   });
-  const [receiptModalOrder, setReceiptModalOrder] = useState<Order | null>(null);
-  const [receiptRefundId, setReceiptRefundId] = useState<string>();
+  const [receiptPreview, setReceiptPreview] = useState<{ order: Order; refundId?: string; copy?: ReceiptCopy } | null>(null);
+  const lastReceiptRequest = useRef<AbortController | null>(null);
+  const [openingLastReceipt, setOpeningLastReceipt] = useState(false);
   const [refundTargetOrder, setRefundTargetOrder] = useState<Order | null>(null);
-  const openReceipt = (order: Order, refundId?: string) => {
-    setReceiptRefundId(refundId);
-    setReceiptModalOrder(order);
+  const openReceipt = (order: Order, options?: { refundId?: string; copy?: ReceiptCopy }) => {
+    lastReceiptRequest.current?.abort();
+    setReceiptPreview({ order, ...options });
   };
-  const closeReceipt = useCallback(() => {
-    setReceiptModalOrder(null);
-    setReceiptRefundId(undefined);
-  }, []);
+  const closeReceipt = useCallback(() => setReceiptPreview(null), []);
+  const updateSavedReceipt = (order: Order) => {
+    setOrders(previous => previous.some(entry => entry.id === order.id)
+      ? previous.map(entry => entry.id === order.id ? order : entry)
+      : [...previous, order]);
+  };
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
   const [isMobileCartOpen, setIsMobileCartOpen] = useState<boolean>(false);
   const [isLogoutConfirmOpen, setIsLogoutConfirmOpen] = useState(false);
   const customerDisplayChannel = useRef<BroadcastChannel | null>(null);
+
+  useEffect(() => {
+    return () => lastReceiptRequest.current?.abort();
+  }, [activeTab, cart.length, variationModalProduct, isLogoutConfirmOpen]);
+
+  const openLastReceipt = async (cached: Order) => {
+    if (lastReceiptRequest.current) return;
+    const request = new AbortController();
+    const owner = captureSession();
+    lastReceiptRequest.current = request;
+    setOpeningLastReceipt(true);
+    setCartError('');
+    try {
+      const order = await ReceiptsApi.get(cached.id, request.signal);
+      if (!request.signal.aborted && owner.isCurrent()) {
+        updateSavedReceipt(order);
+        openReceipt(order, { copy: 'reprint' });
+      }
+    } catch (error) {
+      if (request.signal.aborted || !owner.isCurrent() || (error as Error).name === 'AbortError') return;
+      if (error instanceof ReceiptOfflineError) openReceipt(cached, { copy: 'offline' });
+      else setCartError((error as Error).message || 'Could not open the last receipt. Try again.');
+    } finally {
+      if (lastReceiptRequest.current === request) {
+        lastReceiptRequest.current = null;
+        setOpeningLastReceipt(false);
+      }
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -149,8 +183,10 @@ export default function App() {
         attemptCart.current = JSON.stringify(safe);
         return safe;
       });
-      setReceiptModalOrder(null);
-      setReceiptRefundId(undefined);
+      lastReceiptRequest.current?.abort();
+      lastReceiptRequest.current = null;
+      setOpeningLastReceipt(false);
+      setReceiptPreview(null);
       setRefundTargetOrder(null);
       setVariationModalProduct(null);
       setEditingCartItem(undefined);
@@ -406,9 +442,11 @@ export default function App() {
       if (res.syncedCount > 0 || res.rejectedCount > 0) {
         catalogRefreshPending.current = true;
         setCustomerConfirmation(previous => previous ? recoveredOrders.find(order => order.id === previous.id) || previous : null);
-        setReceiptModalOrder(previous => {
-          const recovered = previous && recoveredOrders.find(order => order.id === previous.id);
-          return recovered?.persistenceState === 'rejected' ? null : recovered || previous;
+        setReceiptPreview(previous => {
+          if (previous?.order.persistenceState !== 'pending') return previous;
+          const recovered = recoveredOrders.find(order => order.id === previous.order.id);
+          if (recovered?.persistenceState === 'rejected') return null;
+          return recovered ? { ...previous, order: recovered } : previous;
         });
         setSaleFeedback(previous => {
           if (previous?.state !== 'pending') return previous;
@@ -1083,9 +1121,10 @@ export default function App() {
                   onSelectPaymentMethod={setPaymentMethod}
                   onPlaceOrder={handlePlaceOrder}
                   canReprintLastOrder={Boolean(lastSavedOrder)}
+                  openingLastReceipt={openingLastReceipt}
                   onOpenPrintModal={() => {
                     if (cart.length) handleOpenPrintCurrentCart();
-                    else if (lastSavedOrder) openReceipt(lastSavedOrder);
+                    else if (lastSavedOrder) void openLastReceipt(lastSavedOrder);
                   }}
                   isProcessing={isProcessingOrder}
                   isMobileOpen={isMobileCartOpen}
@@ -1094,7 +1133,7 @@ export default function App() {
               </div>
             )}
 
-            {activeTab === 'receipts' && <ReceiptsView onOpenReceipt={openReceipt} onBack={() => setActiveTab('order_line')} updatedOrder={receiptModalOrder} />}
+            {activeTab === 'receipts' && <ReceiptsView onOpenReceipt={order => openReceipt(order, { copy: 'reprint' })} onBack={() => setActiveTab('order_line')} updatedOrder={receiptPreview?.order} />}
             {activeTab === 'manage_dishes' && !catalogReady && <div role="status" className="p-4">Loading current menu… <button type="button" onClick={() => void handleManualSync()} className="underline">Retry menu loading</button></div>}
             {activeTab === 'manage_dishes' && catalogReady && (currentUser.role === 'admin' || currentUser.role === 'manager') && (
               <ManageDishesView
@@ -1120,7 +1159,7 @@ export default function App() {
                 products={products}
                 currentUser={currentUser}
                 onNavigateToTab={setActiveTab}
-                onSelectOrderPreview={openReceipt}
+                onSelectOrderPreview={order => openReceipt(order, { copy: 'reprint' })}
                 storeName={printerSettings.storeName}
                 address={printerSettings.address}
                 timeZone={printerSettings.timeZone}
@@ -1162,7 +1201,7 @@ export default function App() {
         </div>
       </div>
 
-      {cartError && !variationModalProduct && !isMobileCartOpen && <div role="alert" className={alertClasses('danger', 'fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 max-w-[calc(100vw-2rem)]')}>{cartError}<button type="button" aria-label="Dismiss stock message" onClick={() => setCartError('')}>Dismiss</button></div>}
+      {cartError && !variationModalProduct && !isMobileCartOpen && <div role="alert" className={alertClasses('danger', 'fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 max-w-[calc(100vw-2rem)]')}>{cartError}<button type="button" onClick={() => setCartError('')}>Dismiss</button></div>}
       {/* Variation Customizer Modal */}
       {variationModalProduct && (
         <VariationModal
@@ -1176,13 +1215,14 @@ export default function App() {
         />
       )}
 
-      {receiptModalOrder && !refundTargetOrder && (
+      {receiptPreview && !refundTargetOrder && (
         <ThermalReceiptModal
-          key={receiptModalOrder.id}
-          order={receiptModalOrder}
+          key={receiptPreview.order.id}
+          order={receiptPreview.order}
           settings={printerSettings}
-          initialTab={receiptRefundId ? 'refund' : undefined}
-          initialRefundId={receiptRefundId}
+          initialTab={receiptPreview.refundId ? 'refund' : undefined}
+          initialRefundId={receiptPreview.refundId}
+          copy={receiptPreview.copy}
           onRequestRefund={target => setRefundTargetOrder(target)}
           onClose={closeReceipt}
         />
@@ -1196,11 +1236,8 @@ export default function App() {
           onClose={() => setRefundTargetOrder(null)}
           onRefunded={({ refund, order: updatedOrder }) => {
             setRefundTargetOrder(null);
-            setOrders(previous => {
-              if (previous.some(o => o.id === updatedOrder.id)) return previous.map(o => (o.id === updatedOrder.id ? updatedOrder : o));
-              return [updatedOrder, ...previous];
-            });
-            openReceipt(updatedOrder, refund.id);
+            updateSavedReceipt(updatedOrder);
+            openReceipt(updatedOrder, { refundId: refund.id });
             void refreshCatalog(sessionGeneration.current).catch(() => {});
           }}
         />

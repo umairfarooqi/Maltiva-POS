@@ -219,17 +219,18 @@ export function executeRefund(
       );
       updateOrderItem.run(line.quantity, line.totalPaisa, line.orderItemId, order.id);
 
-      const prod = db.prepare('SELECT id, stockQuantity FROM products WHERE id = ?').get(line.productId) as { id: string; stockQuantity: number } | undefined;
+      const prod = db.prepare('SELECT stockQuantity FROM products WHERE id = ?').get(line.productId) as { stockQuantity: number } | undefined;
       if (line.stockDisposition === 'restock') {
-        if (prod) {
-          db.prepare('UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?').run(line.quantity, line.productId);
-          db.prepare("INSERT INTO stock_movements (id, product_id, delta, type, ref, user_id, created_at) VALUES (?,?,?,'return',?,?,?)")
-            .run(randomUUID(), line.productId, line.quantity, refundId, approver.id, createdAt);
-          db.prepare(`INSERT INTO inventory_logs (id, productId, productName, previousStock, changeAmount, newStock, type, reason, userId, userName, timestamp)
-            VALUES (?,?,?,?,?,?,'restock',?,?,?,?)`)
-            .run(randomUUID(), line.productId, line.productName, prod.stockQuantity, line.quantity, prod.stockQuantity + line.quantity,
-              logReason, approver.id, approver.name, createdAt);
+        if (!prod) {
+          problem(`${line.productName} has been removed from the menu. Select Waste to refund it without restocking.`, 409, 'RESTOCK_ITEM_REMOVED');
         }
+        db.prepare('UPDATE products SET stockQuantity = stockQuantity + ? WHERE id = ?').run(line.quantity, line.productId);
+        db.prepare("INSERT INTO stock_movements (id, product_id, delta, type, ref, user_id, created_at) VALUES (?,?,?,'return',?,?,?)")
+          .run(randomUUID(), line.productId, line.quantity, refundId, approver.id, createdAt);
+        db.prepare(`INSERT INTO inventory_logs (id, productId, productName, previousStock, changeAmount, newStock, type, reason, userId, userName, timestamp)
+            VALUES (?,?,?,?,?,?,'restock',?,?,?,?)`)
+          .run(randomUUID(), line.productId, line.productName, prod.stockQuantity, line.quantity, prod.stockQuantity + line.quantity,
+            logReason, approver.id, approver.name, createdAt);
       } else {
         const currentStock = prod?.stockQuantity ?? 0;
         db.prepare(`INSERT INTO inventory_logs (id, productId, productName, previousStock, changeAmount, newStock, type, reason, userId, userName, timestamp)

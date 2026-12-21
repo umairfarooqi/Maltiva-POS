@@ -19,6 +19,9 @@ describe('isolated receipt printing', () => {
     const doc = frame.contentDocument!;
     expect(doc.body.textContent).toBe('One pizza');
     expect(doc.head.textContent).toContain(`size: ${width} 128mm; margin: 0;`);
+    expect(doc.head.textContent).toContain('color: #000 !important');
+    expect(doc.head.textContent).toContain('font-weight: 800 !important');
+    expect(doc.head.textContent).toContain('font-size: 14px !important');
     expect(print).toHaveBeenCalledOnce();
     frame.contentWindow!.dispatchEvent(new Event('afterprint'));
     expect(document.querySelector('iframe')).toBeNull();
