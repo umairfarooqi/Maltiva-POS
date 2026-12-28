@@ -54,13 +54,14 @@ export function findReceipts(db: Db, query: Record<string, unknown>, now = new D
     if (token !== null) { where += ' AND tokenNumber=?'; parameters.push(token); }
   }
   if (cursor) { where += ' AND (julianday(createdAt)<? OR (julianday(createdAt)=? AND id<?))'; parameters.push(cursor.time, cursor.time, cursor.id); }
-  const rows = db.prepare(`SELECT id,orderNumber,tokenNumber,businessDate,createdAt,total_paisa,paymentMethod,cashierName,status,refunded_paisa,refund_count,julianday(createdAt) AS sortTime
+  const rows = db.prepare(`SELECT id,orderNumber,tokenNumber,businessDate,createdAt,total_paisa,paymentMethod,cashierName,status,refunded_paisa,refund_count,
+    (SELECT COALESCE(SUM(total_paisa),0) FROM order_refunds WHERE order_id=orders.id AND reason_code='order_correction') AS corrected_paisa,julianday(createdAt) AS sortTime
     FROM orders WHERE ${where} ORDER BY julianday(createdAt) DESC,id DESC LIMIT ?`).all(...parameters, limit + 1) as any[];
   const page = rows.slice(0, limit), last = page.at(-1);
   return { from, to, today, timeZone: zone, databaseGeneration: generation,
     receipts: page.map(row => ({ id: row.id, orderNumber: row.orderNumber, tokenNumber: row.tokenNumber,
       businessDate: row.businessDate || businessDate(new Date(receiptTimestamp(row.createdAt)), zone, cutoff),
       createdAt: receiptTimestamp(row.createdAt), totalPaisa: row.total_paisa, paymentMethod: row.paymentMethod, cashierName: row.cashierName,
-      status: row.status, refundedPaisa: row.refunded_paisa ?? 0, refundCount: row.refund_count ?? 0 })),
+      status: row.status, refundedPaisa: row.refunded_paisa ?? 0, refundCount: row.refund_count ?? 0, correctedPaisa: row.corrected_paisa ?? 0 })),
     nextCursor: rows.length > limit ? Buffer.from(JSON.stringify({ generation, signature, time: last.sortTime, id: last.id })).toString('base64url') : null };
 }

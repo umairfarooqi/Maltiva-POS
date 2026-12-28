@@ -4,6 +4,7 @@ import {
   TrendingUp,
   Receipt,
   Calendar,
+  Download,
   Filter,
   CreditCard,
   Banknote,
@@ -12,9 +13,11 @@ import {
   ArrowUpRight,
 } from 'lucide-react';
 import { Order, Product, User } from '../types/pos';
-import { orderRefundedPaisa } from '../shared/refundMath';
+import { ORDER_CORRECTION_REASON, orderCorrectedPaisa, orderRefundedPaisa } from '../shared/refundMath';
 import { dateRange } from '../utils/dateRange';
 import { matchesReportPayment, reportActivity, type ReportPaymentFilter } from '../utils/reportActivity';
+import { downloadCsv } from '../utils/csv';
+import { salesCsv } from '../utils/salesCsv';
 import { formatPKR } from '../utils/formatCurrency';
 import { formatReceiptDateTime } from '../utils/receiptDateTime';
 import { Badge } from './ui/Badge';
@@ -37,7 +40,7 @@ interface DashboardViewProps {
 export const DashboardView: React.FC<DashboardViewProps> = ({
   orders,
   products: _products,
-  currentUser: _currentUser,
+  currentUser,
   onNavigateToTab,
   onSelectOrderPreview,
   storeName = 'Maltiva Crust',
@@ -70,19 +73,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const paymentTotals = (entries: typeof activity, method: ReportPaymentFilter) => {
     let sales = 0;
     let refunds = 0;
+    let corrections = 0;
     for (const { order, saleInRange, refunds: payouts } of entries) {
       if (saleInRange && matchesReportPayment(method, order.paymentMethod)) {
         sales += order.totalPaisa;
         if (!order.refunds?.length) refunds += orderRefundedPaisa(order);
       }
       for (const refund of payouts) {
-        if (matchesReportPayment(method, refund.payoutMethod)) refunds += refund.totalPaisa;
+        if (!matchesReportPayment(method, refund.payoutMethod)) continue;
+        if (refund.reasonCode === ORDER_CORRECTION_REASON) corrections += refund.totalPaisa;
+        else refunds += refund.totalPaisa;
       }
     }
-    return { net: sales - refunds, refunds };
+    return { net: sales - refunds - corrections, refunds, corrections };
   };
 
-  const { net: totalSales, refunds: totalRefunds } = paymentTotals(activity, paymentFilter);
+  const { net: totalSales, refunds: totalRefunds, corrections: totalCorrections } = paymentTotals(activity, paymentFilter);
+  const hasActivity = activity.some(({ order, saleInRange, refunds }) => (saleInRange && matchesReportPayment(paymentFilter, order.paymentMethod))
+    || refunds.some(refund => matchesReportPayment(paymentFilter, refund.payoutMethod)));
+  const handleDownload = () => {
+    const days = range.from === range.to ? range.from : `${range.from}_to_${range.to}`;
+    const method = paymentFilter === 'all' ? '' : `_${paymentFilter}`;
+    downloadCsv(`maltiva_daily_sales_${days}${method}.csv`, salesCsv(activity, paymentFilter, timeZone, dayCutoffHour));
+  };
   const registerTotal = filteredOrders.reduce((sum, order) => sum + order.totalPaisa, 0);
   const totalOrdersCount = filteredOrders.length;
   const averageOrderValue = totalOrdersCount > 0 ? Math.round(registerTotal / totalOrdersCount) : 0;
@@ -108,7 +121,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div>
           <div className="flex items-center gap-2 mb-1">
             <Badge tone="accent">
-              Admin Executive Sales
+              {currentUser.role === 'cashier' ? 'Counter Sales' : 'Admin Executive Sales'}
             </Badge>
             <span className="text-xs text-pos-muted">
               {[storeName, address].filter(Boolean).join(' • ')}
@@ -122,13 +135,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </p>
         </div>
 
-        <Button variant="primary" size="compact"
-          onClick={() => onNavigateToTab('order_line')}
-          className="self-start md:self-auto"
-        >
-          <Receipt className="w-4 h-4" />
-          <span>Go to Order Line</span>
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+          <Button variant="outline" size="compact" disabled={!hasActivity} onClick={handleDownload}>
+            <Download className="w-4 h-4" />
+            <span>Download Sales (Excel)</span>
+          </Button>
+          <Button variant="primary" size="compact" onClick={() => onNavigateToTab('order_line')}>
+            <Receipt className="w-4 h-4" />
+            <span>Go to Order Line</span>
+          </Button>
+        </div>
       </div>
 
       {/* Date & Payment Filter Bar */}
@@ -221,6 +237,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               ? `Today: ${formatPKR(totalSales)} vs Yest: ${formatPKR(yesterdayNet)}`
               : `${totalOrdersCount} completed orders`}
             {totalRefunds > 0 && ` • Refunds: -${formatPKR(totalRefunds)}`}
+            {totalCorrections > 0 && ` • Corrections: -${formatPKR(totalCorrections)}`}
           </p>
         </div>
 
@@ -331,7 +348,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-pos-divider">
-                {pageOrders.map(order => (
+                {pageOrders.map(order => {
+                  const correctedPaisa = orderCorrectedPaisa(order);
+                  const refundedPaisa = orderRefundedPaisa(order) - correctedPaisa;
+                  return (
                   <tr key={order.id} className="hover:bg-pos-inset/70 transition">
                     <td className="p-4 font-bold text-pos-text tabular-nums">
                       <span className="px-2.5 py-1 rounded-lg bg-pos-success-bg text-pos-success-text border border-pos-success-border">
@@ -340,7 +360,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </td>
                     <td className="p-4 tabular-nums font-bold text-pos-secondary">
                       <div>{order.orderNumber}</div>
-                      {(order.status === 'refunded' || order.status === 'partially_refunded') && (
+                      {correctedPaisa > 0 && <Badge tone="info" className="mt-1">Corrected</Badge>}
+                      {(order.status === 'refunded' || (order.status === 'partially_refunded' && (refundedPaisa > 0 || !correctedPaisa))) && (
                         <Badge tone={order.status === 'refunded' ? 'danger' : 'warning'} className="mt-1">
                           {order.status === 'refunded' ? 'Refunded' : 'Part. Refunded'}
                         </Badge>
@@ -362,9 +383,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </td>
                     <td className="p-4 text-right font-bold tabular-nums text-pos-text text-sm">
                       <div>{formatPKR(order.totalPaisa)}</div>
-                      {orderRefundedPaisa(order) > 0 && (
+                      {correctedPaisa > 0 && (
+                        <div className="text-xs font-normal text-pos-secondary">
+                          -{formatPKR(correctedPaisa)} corrected
+                        </div>
+                      )}
+                      {refundedPaisa > 0 && (
                         <div className="text-xs font-normal text-pos-danger-text">
-                          -{formatPKR(orderRefundedPaisa(order))} refunded
+                          -{formatPKR(refundedPaisa)} refunded
                         </div>
                       )}
                     </td>
@@ -379,7 +405,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       )}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

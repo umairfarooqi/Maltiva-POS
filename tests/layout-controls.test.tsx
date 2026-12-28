@@ -36,6 +36,14 @@ describe('layout controls', () => {
     expect(screen.queryByRole('button', { name: 'Staff' })).not.toBeInTheDocument();
   });
 
+  it('gives cashiers daily sales but no cost, staff or settings pages', () => {
+    render(<Sidebar activeTab="order_line" onSelectTab={vi.fn()} userRole="cashier" userName="Cashier" onLogout={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Daily Sales' })).toBeInTheDocument();
+    for (const name of ['Dishes & Deals', 'Profit & Loss', 'Staff', 'Settings']) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
   it('changes a selected product quantity once per tap without bubbling to the card', async () => {
     const user = userEvent.setup(); const add = vi.fn(); const decrement = vi.fn();
     render(<OrderLineView products={[product]} categories={[]} cart={[{

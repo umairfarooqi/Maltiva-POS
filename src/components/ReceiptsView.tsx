@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ReceiptsApi, ReceiptFilters, ReceiptSummary } from '../services/receiptsApi';
 import { Order } from '../types/pos';
+import { orderCorrectedPaisa } from '../shared/refundMath';
 import { formatPKR } from '../utils/formatCurrency';
 import { DEFAULT_STORE_TIME_ZONE, formatReceiptDateTime } from '../utils/receiptDateTime';
 import { Badge } from './ui/Badge';
@@ -40,7 +41,7 @@ export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenRe
     if (!updatedOrder) return;
     setRows(previous => previous.map(row =>
       row.id === updatedOrder.id
-        ? { ...row, status: updatedOrder.status, refundedPaisa: updatedOrder.refundedPaisa, refundCount: updatedOrder.refundCount }
+        ? { ...row, status: updatedOrder.status, refundedPaisa: updatedOrder.refundedPaisa, refundCount: updatedOrder.refundCount, correctedPaisa: orderCorrectedPaisa(updatedOrder) }
         : row,
     ));
   }, [updatedOrder]);
@@ -86,10 +87,11 @@ export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenRe
             <div className="flex flex-wrap items-center gap-2">
               <p className="break-all font-semibold">{row.orderNumber} <span className="text-pos-secondary">· {row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</span></p>
               {row.status === 'refunded' && <Badge tone="danger">Refunded</Badge>}
-              {row.status === 'partially_refunded' && <Badge tone="warning">Partially Refunded</Badge>}
+              {(row.correctedPaisa ?? 0) > 0 && <Badge tone="info">Corrected</Badge>}
+              {row.status === 'partially_refunded' && (!row.correctedPaisa || row.correctedPaisa < (row.refundedPaisa ?? 0)) && <Badge tone="warning">Partially Refunded</Badge>}
             </div>
             <p className="text-sm text-pos-secondary"><time dateTime={row.createdAt}>{formatReceiptDateTime(row.createdAt, zone)}</time> · {row.cashierName}</p>
-            <p className="text-sm">{formatPKR(row.totalPaisa)} · {row.paymentMethod}{(row.refundedPaisa ?? 0) > 0 ? ` · Refunded ${formatPKR(row.refundedPaisa!)}` : ''}</p>
+            <p className="text-sm">{formatPKR(row.totalPaisa)} · {row.paymentMethod}{(row.correctedPaisa ?? 0) > 0 ? ` · Corrected -${formatPKR(row.correctedPaisa!)}` : ''}{(row.refundedPaisa ?? 0) > (row.correctedPaisa ?? 0) ? ` · Refunded ${formatPKR(row.refundedPaisa! - (row.correctedPaisa ?? 0))}` : ''}</p>
           </div>
           <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={() => void open(row.id)}>Open receipt</button>
         </li>)}

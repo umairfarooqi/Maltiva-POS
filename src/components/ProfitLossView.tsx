@@ -13,6 +13,7 @@ import {
 import { Order, OrderItem, Product, Category, UserRole } from '../types/pos';
 import { dateRange } from '../utils/dateRange';
 import { matchesReportPayment, reportActivity, reportPaymentMethod, reportPaymentMethods, type ReportPaymentFilter } from '../utils/reportActivity';
+import { downloadCsv, safeCsvText as safeText, toCsv } from '../utils/csv';
 import { formatPKR } from '../utils/formatCurrency';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -152,7 +153,6 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
     ];
 
     // Only user-entered text needs formula protection; preserve signed money as numbers.
-    const safeText = (text: string) => /^[\s]*[=+@-]/.test(text) ? "'" + text : text;
     const rows = itemsList.map(item => [
       safeText(item.productName),
       safeText(item.categoryName),
@@ -166,18 +166,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
       `${item.profitMarginPercent.toFixed(1)}%`,
     ]);
 
-    const escape = (value: string | number) => {
-      const text = String(value);
-      return '"' + text.replace(/"/g, '""') + '"';
-    };
-    const csvContent = [headers, ...rows].map(row => row.map(escape).join(',')).join('\r\n');
-    const url = URL.createObjectURL(new Blob(['\uFEFF', csvContent], { type: 'text/csv;charset=utf-8' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `maltiva_profit_loss_${dateFilter}_${Date.now()}.csv`;
-    document.body.appendChild(link);
-    try { link.click(); } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
-
+    downloadCsv(`maltiva_profit_loss_${dateFilter}_${Date.now()}.csv`, toCsv([headers, ...rows]));
   };
 
   return (

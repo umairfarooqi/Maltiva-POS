@@ -10,6 +10,12 @@ export const REFUND_REASONS: Array<{ code: RefundReasonCode; label: string }> = 
   { code: 'other', label: 'Other reason' },
 ];
 
+export const ORDER_CORRECTION_REASON: RefundReasonCode = 'order_correction';
+
+export function refundReasonLabel(code: RefundReasonCode): string {
+  return code === ORDER_CORRECTION_REASON ? 'Order corrected' : REFUND_REASONS.find(reason => reason.code === code)?.label ?? code;
+}
+
 export const REFUND_PAYOUT_METHODS: RefundPayoutMethod[] = ['cash', 'card', 'scan', 'online'];
 
 const ROLE_RANK: Record<UserRole, number> = {
@@ -227,6 +233,55 @@ export function computeRefundPreview(order: Order, requestedLines: RefundLineReq
 export function orderRefundedPaisa(order: Pick<Order, 'refundedPaisa' | 'refunds'>): number {
   if (typeof order.refundedPaisa === 'number') return order.refundedPaisa;
   return (order.refunds ?? []).reduce((sum, r) => sum + r.totalPaisa, 0);
+}
+
+export function orderCorrectedPaisa(order: Pick<Order, 'refunds'>): number {
+  return (order.refunds ?? []).reduce((sum, r) => sum + (r.reasonCode === ORDER_CORRECTION_REASON ? r.totalPaisa : 0), 0);
+}
+
+/** The order as it should have been punched: what receipts print after a correction. Returns the same object if none exist. */
+export function correctedOrder(order: Order): Order {
+  const corrections = (order.refunds ?? []).filter(refund => refund.reasonCode === ORDER_CORRECTION_REASON);
+  if (!corrections.length) return order;
+  const refunds = order.refunds!.filter(refund => refund.reasonCode !== ORDER_CORRECTION_REASON);
+  const removed = new Map<string, { quantity: number; paid: number }>();
+  let taxRemoved = 0;
+  let discountRemoved = 0;
+  for (const correction of corrections) {
+    taxRemoved += correction.taxPaisa;
+    discountRemoved += correction.discountPaisa;
+    for (const line of correction.items) {
+      const previous = removed.get(line.orderItemId) ?? { quantity: 0, paid: 0 };
+      removed.set(line.orderItemId, { quantity: previous.quantity + line.quantity, paid: previous.paid + line.totalPaisa });
+    }
+  }
+  let priceRemoved = 0;
+  const items = order.items.flatMap(item => {
+    const change = removed.get(item.id);
+    if (!change) return [item];
+    const price = Math.round(item.totalPricePaisa * change.quantity / item.quantity);
+    priceRemoved += price;
+    if (change.quantity >= item.quantity) return [];
+    return [{
+      ...item,
+      quantity: item.quantity - change.quantity,
+      totalPricePaisa: item.totalPricePaisa - price,
+      refundedQuantity: Math.max(0, (item.refundedQuantity ?? 0) - change.quantity),
+      refundedPaisa: Math.max(0, (item.refundedPaisa ?? 0) - change.paid),
+    }];
+  });
+  const correctedPaisa = orderCorrectedPaisa(order);
+  const totalPaisa = order.totalPaisa - correctedPaisa;
+  const subtotalPaisa = order.subtotalPaisa - priceRemoved;
+  const discountPaisa = Math.max(0, (order.discountPaisa ?? 0) - discountRemoved);
+  return {
+    ...order, items, refunds, subtotalPaisa, discountPaisa, totalPaisa,
+    taxPaisa: Math.max(0, order.taxInclusive ? order.taxPaisa - taxRemoved : totalPaisa - subtotalPaisa + discountPaisa),
+    refundedPaisa: Math.max(0, orderRefundedPaisa(order) - correctedPaisa),
+    refundCount: refunds.length,
+    status: refunds.length ? order.status : 'completed',
+    changeDuePaisa: order.cashTenderedPaisa != null ? order.cashTenderedPaisa - totalPaisa : order.changeDuePaisa,
+  };
 }
 
 export function orderNetTotalPaisa(order: Pick<Order, 'totalPaisa' | 'refundedPaisa' | 'refunds'>): number {

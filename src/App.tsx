@@ -14,6 +14,7 @@ import { SettingsView } from './components/SettingsView';
 import { StaffManagementView } from './components/StaffManagementView';
 import { VariationModal } from './components/VariationModal';
 import { ThermalReceiptModal } from './components/ThermalReceiptModal';
+import { CorrectOrderModal } from './components/CorrectOrderModal';
 import { RefundModal } from './components/RefundModal';
 import { LoginScreen } from './components/LoginScreen';
 import { CustomerDisplayWindow } from './components/CustomerDisplayWindow';
@@ -117,6 +118,7 @@ export default function App() {
   const lastReceiptRequest = useRef<AbortController | null>(null);
   const [openingLastReceipt, setOpeningLastReceipt] = useState(false);
   const [refundTargetOrder, setRefundTargetOrder] = useState<Order | null>(null);
+  const [correctionTargetOrder, setCorrectionTargetOrder] = useState<Order | null>(null);
   const openReceipt = (order: Order, options?: { refundId?: string; copy?: ReceiptCopy }) => {
     lastReceiptRequest.current?.abort();
     setReceiptPreview({ order, ...options });
@@ -188,6 +190,7 @@ export default function App() {
       setOpeningLastReceipt(false);
       setReceiptPreview(null);
       setRefundTargetOrder(null);
+      setCorrectionTargetOrder(null);
       setVariationModalProduct(null);
       setEditingCartItem(undefined);
       setCustomerConfirmation(null);
@@ -475,7 +478,7 @@ export default function App() {
     PosStorage.setSession(user);
     void verifySession.current();
     if (user.role === 'cashier') {
-      setActiveTab('order_line'); // Cashier locked exclusively to Order Line
+      setActiveTab('order_line'); // Cashiers always start on the Order Line
     }
   };
 
@@ -1018,7 +1021,7 @@ export default function App() {
         <Sidebar
           activeTab={activeTab}
           onSelectTab={tab => {
-            if (currentUser.role === 'cashier' && !['order_line', 'receipts'].includes(tab)) {
+            if (currentUser.role === 'cashier' && !['order_line', 'receipts', 'dashboard'].includes(tab)) {
               return;
             }
             if (tab !== activeTab && ['dashboard', 'profit_loss'].includes(tab)) setReportReadyKey('');
@@ -1154,7 +1157,7 @@ export default function App() {
             {['dashboard', 'profit_loss'].includes(activeTab) && (!reportReady || reportLoading || reportError) && <div className="min-h-0 flex-1 overflow-auto p-4">
               {reportError && !reportLoading ? <div role="alert">{reportError} <button type="button" className="min-h-11 border border-pos-control rounded-md px-4 ml-3" onClick={() => setReportRetry(value => value + 1)}>Retry report</button></div> : <p role="status">Loading complete saved sales…</p>}
             </div>}
-            {activeTab === 'dashboard' && reportReady && !reportLoading && !reportError && (currentUser.role === 'admin' || currentUser.role === 'manager') && (
+            {activeTab === 'dashboard' && reportReady && !reportLoading && !reportError && (
               <DashboardView
                 orders={orders}
                 products={products}
@@ -1219,7 +1222,7 @@ export default function App() {
         />
       )}
 
-      {receiptPreview && !refundTargetOrder && (
+      {receiptPreview && !refundTargetOrder && !correctionTargetOrder && (
         <ThermalReceiptModal
           key={receiptPreview.order.id}
           order={receiptPreview.order}
@@ -1228,7 +1231,30 @@ export default function App() {
           initialRefundId={receiptPreview.refundId}
           copy={receiptPreview.copy}
           onRequestRefund={target => setRefundTargetOrder(target)}
+          onRequestCorrection={target => setCorrectionTargetOrder(target)}
           onClose={closeReceipt}
+        />
+      )}
+
+      {correctionTargetOrder && (
+        <CorrectOrderModal
+          key={correctionTargetOrder.id}
+          order={correctionTargetOrder}
+          onClose={needsFreshReceipt => {
+            setCorrectionTargetOrder(null);
+            if (needsFreshReceipt) closeReceipt();
+          }}
+          onReceiptRefreshed={order => {
+            setCorrectionTargetOrder(null);
+            updateSavedReceipt(order);
+            openReceipt(order, { copy: 'reprint' });
+          }}
+          onCorrected={({ order: updatedOrder }) => {
+            setCorrectionTargetOrder(null);
+            updateSavedReceipt(updatedOrder);
+            openReceipt(updatedOrder, { copy: 'reprint' });
+            void refreshCatalog(sessionGeneration.current).catch(() => {});
+          }}
         />
       )}
 

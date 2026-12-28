@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { Order, OrderRefund, RefundPayoutMethod, RefundReasonCode, UserRole } from '../types/pos';
-import { computeRefundPreview, hasRefundPermission, REFUND_PAYOUT_METHODS, REFUND_REASONS } from '../shared/refundMath';
+import { computeRefundPreview, hasRefundPermission, ORDER_CORRECTION_REASON, REFUND_PAYOUT_METHODS, REFUND_REASONS, refundReasonLabel } from '../shared/refundMath';
 import { businessDate, DEFAULT_STORE_TIME_ZONE } from '../shared/businessDate';
 import { databaseGeneration } from './databaseGeneration';
 import type { AccountLockouts } from './accountLockouts';
@@ -113,6 +113,7 @@ export function executeRefund(
   caller: { id: string; name: string; role: UserRole },
   approver: ApproverIdentity,
   loadOrderFn: (id: string) => Order | undefined,
+  correction = false,
 ): { refund: OrderRefund; order: Order; idempotentReplay: boolean } {
   if (!orderId || typeof orderId !== 'string' || orderId.length > 200) {
     problem('Invalid order reference.');
@@ -121,14 +122,14 @@ export function executeRefund(
     problem('An idempotency key is required for refunds.');
   }
   const validReasonCodes = new Set(REFUND_REASONS.map(r => r.code));
-  if (!input || !validReasonCodes.has(input.reasonCode)) {
+  if (!input || (!correction && !validReasonCodes.has(input.reasonCode))) {
     problem('Select a valid refund reason.');
   }
   if (input.scope !== undefined && input.scope !== 'full' && input.scope !== 'partial') {
     problem('Choose a full or partial refund.');
   }
   const reasonNote = typeof input.reasonNote === 'string' ? input.reasonNote.trim().slice(0, 500) : '';
-  if (!REFUND_PAYOUT_METHODS.includes(input.payoutMethod)) {
+  if (!correction && !REFUND_PAYOUT_METHODS.includes(input.payoutMethod)) {
     problem('Select a valid refund payout method.');
   }
   if (!Number.isSafeInteger(input.expectedRefundCount) || input.expectedRefundCount < 0) {
@@ -166,7 +167,32 @@ export function executeRefund(
       problem('This order has already been fully refunded.', 409);
     }
 
-    const preview = computeRefundPreview(order, input.items);
+    const createdAt = new Date().toISOString();
+    const settingsRows = db.prepare("SELECT key, value FROM settings WHERE key IN ('timezone', 'day_cutoff_hour')").all() as Array<{ key: string; value: string }>;
+    const settingsMap = Object.fromEntries(settingsRows.map(r => [r.key, r.value]));
+    const zone = settingsMap.timezone || DEFAULT_STORE_TIME_ZONE;
+    const cutoff = Number(settingsMap.day_cutoff_hour || 0);
+    const bDate = businessDate(new Date(createdAt), zone, cutoff);
+
+    let payoutMethod = input.payoutMethod;
+    let lines = input.items;
+    if (correction) {
+      if ((order.businessDate || businessDate(new Date(order.createdAt), zone, cutoff)) !== bDate) {
+        problem('Only orders from today can be corrected. Use Refund / Return for older orders.', 409, 'CORRECTION_NOT_ALLOWED');
+      }
+      // Money goes back the way it came in, so the drawer and card totals stay right.
+      payoutMethod = order.paymentMethod as RefundPayoutMethod;
+      if (!REFUND_PAYOUT_METHODS.includes(payoutMethod)) {
+        problem('This payment type cannot be corrected. Use Refund / Return instead.', 409, 'CORRECTION_NOT_ALLOWED');
+      }
+      // A wrongly punched item was never made, so it returns to stock unless the dish was deleted.
+      const productFor = db.prepare('SELECT 1 FROM products WHERE id = (SELECT productId FROM order_items WHERE id = ? AND orderId = ?)');
+      lines = lines.map(line => ({ ...line, stockDisposition: productFor.get(line.orderItemId, order.id) ? 'restock' : 'waste' }));
+    }
+    const preview = computeRefundPreview(order, lines);
+    if (correction && preview.orderFullyRefunded) {
+      problem('A correction must leave at least one item. Use Refund / Return to cancel the whole order.', 409, 'CORRECTION_NOT_ALLOWED');
+    }
     if (input.scope === 'full' && !preview.orderFullyRefunded) {
       problem('A full refund must include all remaining items.');
     }
@@ -177,13 +203,6 @@ export function executeRefund(
     if (nextRefundedPaisa > order.totalPaisa) {
       problem('Refund total exceeds the remaining refundable balance on this order.', 409);
     }
-
-    const createdAt = new Date().toISOString();
-    const settingsRows = db.prepare("SELECT key, value FROM settings WHERE key IN ('timezone', 'day_cutoff_hour')").all() as Array<{ key: string; value: string }>;
-    const settingsMap = Object.fromEntries(settingsRows.map(r => [r.key, r.value]));
-    const zone = settingsMap.timezone || DEFAULT_STORE_TIME_ZONE;
-    const cutoff = Number(settingsMap.day_cutoff_hour || 0);
-    const bDate = businessDate(new Date(createdAt), zone, cutoff);
 
     const nextSeq = (order.refundCount ?? 0) + 1;
     const refundNumber = `RF-${order.orderNumber.replace(/^#/, '')}-${nextSeq}`;
@@ -199,7 +218,7 @@ export function executeRefund(
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
     `).run(
       refundId, order.id, refundNumber, idempotencyKey, preview.type, input.reasonCode, reasonNote || null,
-      input.payoutMethod, preview.subtotalPaisa, preview.discountPaisa, preview.taxPaisa, preview.totalPaisa,
+      payoutMethod, preview.subtotalPaisa, preview.discountPaisa, preview.taxPaisa, preview.totalPaisa,
       preview.netRevenuePaisa, preview.restockedCostPaisa, preview.wastedCostPaisa,
       caller.id, caller.name, approver.id, approver.name, approver.role,
       createdAt, bDate,
@@ -218,7 +237,7 @@ export function executeRefund(
       WHERE id = ? AND orderId = ?
     `);
 
-    const reasonLabel = REFUND_REASONS.find(r => r.code === input.reasonCode)?.label || input.reasonCode;
+    const reasonLabel = refundReasonLabel(input.reasonCode);
     const logReason = `${refundNumber} (${order.orderNumber}): ${reasonLabel}${reasonNote ? ` - ${reasonNote}` : ''}`;
 
     for (const line of preview.items) {
@@ -253,7 +272,7 @@ export function executeRefund(
     db.prepare(`
       INSERT INTO payments (id, order_id, method, amount_paisa, tendered_paisa, reference, created_at)
       VALUES (?,?,?,?,?,?,?)
-    `).run(randomUUID(), order.id, input.payoutMethod, -preview.totalPaisa, null, refundNumber, createdAt);
+    `).run(randomUUID(), order.id, payoutMethod, -preview.totalPaisa, null, refundNumber, createdAt);
 
     const nextStatus = preview.orderFullyRefunded ? 'refunded' : 'partially_refunded';
     db.prepare(`
@@ -270,4 +289,24 @@ export function executeRefund(
   });
 
   return run.immediate();
+}
+
+/** Lowers or removes wrongly punched items on a same-day order. Any till user may do it; the record names them. */
+export function executeCorrection(
+  db: Db,
+  orderId: string,
+  body: any,
+  idempotencyKey: string,
+  caller: { id: string; name: string; role: UserRole },
+  loadOrderFn: (id: string) => Order | undefined,
+) {
+  // Only items and quantities come from the request. Reason, payout and stock handling are fixed by the server.
+  const items = (Array.isArray(body?.items) ? body.items : []).map((line: any) => {
+    if (typeof line?.orderItemId !== 'string') problem('Invalid order item.');
+    return { orderItemId: line.orderItemId, quantity: line.quantity, stockDisposition: 'restock' as const };
+  });
+  return executeRefund(db, orderId, {
+    items, reasonCode: ORDER_CORRECTION_REASON, payoutMethod: 'cash',
+    expectedRefundCount: body?.expectedRefundCount, databaseGeneration: body?.databaseGeneration,
+  }, idempotencyKey, caller, { id: caller.id, name: caller.name, role: caller.role }, loadOrderFn, true);
 }

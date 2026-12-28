@@ -39,7 +39,8 @@ describe('verified session gateway', () => {
     expect(screen.queryByRole('button', { name: 'Daily Sales' })).not.toBeInTheDocument();
     await act(async () => finish({ user: cashier, expiresAt: Date.now() + 3600000 }));
     await waitFor(() => expect(PosApi.fetchInitialData).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('button', { name: 'Daily Sales' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Daily Sales' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Profit & Loss' })).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument();
   });
 
@@ -89,7 +90,8 @@ describe('verified session gateway', () => {
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'tasty_pos_auth_token', newValue: 'replacement-token' })));
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument());
     await waitFor(() => expect(PosApi.fetchInitialData).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('button', { name: 'Daily Sales' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Daily Sales' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Profit & Loss' })).not.toBeInTheDocument();
   });
 
   it('does not reopen the terminal when a delayed startup check finishes after logout', async () => {

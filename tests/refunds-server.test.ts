@@ -223,6 +223,48 @@ describe('refund math and server API', () => {
       expect(profitBody.totalRefundedPaisa).toBe(order.totalPaisa);
     }, 15000);
 
+    it('lets a cashier correct a same-day order without approval, within strict limits', async () => {
+      const order = await placeOrder('correct-1', 3, cashierToken);
+      const line = order.items[0];
+      const stock = () => (db.prepare('SELECT stockQuantity FROM products WHERE id=?').get(line.productId) as any).stockQuantity as number;
+      const before = stock();
+      const send = async (path: 'correct' | 'refund', key: string, body: object) => {
+        const res = await fetch(`${server.url}/api/orders/${order.id}/${path}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${cashierToken}`, 'Content-Type': 'application/json', 'Idempotency-Key': key },
+          body: JSON.stringify({ expectedRefundCount: 0, databaseGeneration: order.databaseGeneration, ...body }),
+        });
+        return { status: res.status, body: await res.json() };
+      };
+      const items = (quantity: number) => ({ items: [{ orderItemId: line.id, quantity }] });
+
+      expect((await send('correct', 'cx-all', items(3))).body.error).toContain('at least one item');
+      expect((await send('correct', 'cx-many', items(4))).status).toBe(409);
+      expect((await send('correct', 'cx-negative', items(-1))).status).toBe(400);
+      expect((await send('correct', 'cx-none', { items: [] })).status).toBe(400);
+      // The normal refund route still needs a manager, whatever reason is claimed.
+      expect((await send('refund', 'cx-bypass', { items: [{ orderItemId: line.id, quantity: 1, stockDisposition: 'restock' }], reasonCode: 'order_correction', payoutMethod: 'cash' })).status).toBe(403);
+      expect(stock()).toBe(before);
+
+      // Payout, reason and stock handling sent by the till are ignored.
+      const saved = await send('correct', 'cx-1', { items: [{ orderItemId: line.id, quantity: 1, stockDisposition: 'waste' }], payoutMethod: 'card', reasonCode: 'other' });
+      expect(saved.status).toBe(201);
+      expect(saved.body.refund).toMatchObject({ reasonCode: 'order_correction', payoutMethod: order.paymentMethod, requestedByName: order.cashierName, approvedByRole: 'cashier' });
+      expect(JSON.stringify(saved.body)).not.toMatch(/cost/i);
+      expect(stock()).toBe(before + 1);
+      expect((await send('correct', 'cx-1', items(1))).status).toBe(200);
+      expect(stock()).toBe(before + 1);
+      expect((await send('correct', 'cx-2', items(1))).body.code).toBe('RECEIPT_CHANGED');
+
+      const list = await (await fetch(`${server.url}/api/receipts?reference=${encodeURIComponent(order.orderNumber)}`, { headers: { Authorization: `Bearer ${cashierToken}` } })).json();
+      expect(list.receipts[0].correctedPaisa).toBe(saved.body.refund.totalPaisa);
+
+      db.prepare("UPDATE orders SET businessDate='2026-01-01' WHERE id=?").run(order.id);
+      const late = await send('correct', 'cx-late', { ...items(1), expectedRefundCount: 1 });
+      expect(late.status).toBe(409);
+      expect(late.body.error).toContain('Only orders from today');
+    });
+
     it('enforces voidOrderPermission, manager PIN override, lockout, and cashier cost privacy', async () => {
       const order = await placeOrder('perm-1', 1);
 

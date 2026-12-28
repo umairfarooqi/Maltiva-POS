@@ -8,7 +8,7 @@ import { randomUUID, randomBytes, scryptSync, timingSafeEqual, createHmac } from
 import { fromMoneyRow, toMoneyRow } from './src/services/moneyMigration';
 import { quoteSale, loadProduct, productSnapshot, taxSettings, problem } from './src/services/pricing';
 import { loadOrderHistory, loadOrderRefunds, orderSnapshot } from './src/services/orderSnapshots';
-import { authorizeRefundActor, executeRefund, getEligibleApprovers } from './src/services/refunds';
+import { authorizeRefundActor, executeCorrection, executeRefund, getEligibleApprovers } from './src/services/refunds';
 import { orderNetCostPaisa, orderNetProfitPaisa, orderNetRevenuePaisa, orderRefundedPaisa } from './src/shared/refundMath';
 import { integer } from './src/shared/money';
 import { allocateOrderNumbers } from './src/services/orderNumbering';
@@ -597,7 +597,7 @@ async function startServer() {
     res.set('Cache-Control', 'no-store').json(getEligibleApprovers(db));
   });
 
-  app.post('/api/orders/:id/refund', requireStrictRole(['admin', 'manager', 'cashier']), (req: Request, res: Response) => {
+  const recordRefund = (run: (req: Request, key: string, caller: any) => ReturnType<typeof executeRefund>) => (req: Request, res: Response) => {
     const key = req.get('Idempotency-Key');
     if (typeof key !== 'string' || !key.trim() || key.length > 200) {
       res.status(400).json({ error: 'An idempotency key is required' });
@@ -605,8 +605,7 @@ async function startServer() {
     }
     const caller = (req as any).caller;
     try {
-      const approver = authorizeRefundActor(db, caller, req.body?.managerOverride, lockouts, verifySecret);
-      const result = executeRefund(db, String(req.params.id), req.body, key.trim(), caller, approver, loadOrder);
+      const result = run(req, key.trim(), caller);
       const isCashier = caller?.role === 'cashier';
       res.status(result.idempotentReplay ? 200 : 201).json({
         success: true,
@@ -616,7 +615,13 @@ async function startServer() {
     } catch (error: any) {
       sendError(res, error);
     }
-  });
+  };
+  app.post('/api/orders/:id/refund', requireStrictRole(['admin', 'manager', 'cashier']), recordRefund((req, key, caller) => {
+    const approver = authorizeRefundActor(db, caller, req.body?.managerOverride, lockouts, verifySecret);
+    return executeRefund(db, String(req.params.id), req.body, key, caller, approver, loadOrder);
+  }));
+  app.post('/api/orders/:id/correct', requireStrictRole(['admin', 'manager', 'cashier']), recordRefund((req, key, caller) =>
+    executeCorrection(db, String(req.params.id), req.body, key, caller, loadOrder)));
 
   // PROFIT REPORT (manager and admin only; cashiers get 403 per Spec Section 7 & 16.7)
   app.get('/api/reports/profit', requireStrictRole(['admin', 'manager']), (_req: Request, res: Response) => {

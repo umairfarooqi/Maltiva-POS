@@ -101,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'order_line' as NavTab, label: 'Order Line', icon: Store, adminOnly: false },
     { id: 'receipts' as NavTab, label: 'Receipts', icon: Receipt, adminOnly: false },
     { id: 'manage_dishes' as NavTab, label: 'Dishes & Deals', icon: UtensilsCrossed, adminOnly: true },
-    { id: 'dashboard' as NavTab, label: 'Daily Sales', icon: LayoutDashboard, adminOnly: true },
+    { id: 'dashboard' as NavTab, label: 'Daily Sales', icon: LayoutDashboard, adminOnly: false },
     { id: 'profit_loss' as NavTab, label: 'Profit & Loss', icon: TrendingUp, adminOnly: true, onlyAdmin: true },
     { id: 'staff' as NavTab, label: 'Staff', icon: Users, adminOnly: true, onlyAdmin: true },
   ];

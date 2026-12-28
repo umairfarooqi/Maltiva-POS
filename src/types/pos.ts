@@ -130,7 +130,9 @@ export type RefundReasonCode =
   | 'customer_changed_mind'
   | 'kitchen_delay'
   | 'cashier_mistake'
-  | 'other';
+  | 'other'
+  /** Same-day fix of a wrongly punched order. Only the correction endpoint records it. */
+  | 'order_correction';
 
 export type StockDisposition = 'restock' | 'waste';
 

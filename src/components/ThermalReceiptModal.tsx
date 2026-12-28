@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Printer, Copy, Check, Scissors, RotateCcw } from 'lucide-react';
+import { Printer, Copy, Check, Scissors, RotateCcw, PencilLine } from 'lucide-react';
 import { Dialog, DialogHeader } from './ui/Dialog';
 import { Order, PrinterSettings } from '../types/pos';
-import { REFUND_REASONS } from '../shared/refundMath';
+import { businessDate } from '../shared/businessDate';
+import { correctedOrder, ORDER_CORRECTION_REASON, REFUND_PAYOUT_METHODS, refundReasonLabel } from '../shared/refundMath';
 import { formatPKR } from '../utils/formatCurrency';
 import { assignedPickupToken } from '../utils/orderReference';
-import { formatReceiptDateTime } from '../utils/receiptDateTime';
-import { KITCHEN_REPRINT_LABEL, OFFLINE_RECEIPT_LABEL, receiptText, type ReceiptCopy } from '../utils/receiptText';
+import { formatReceiptDateTime, receiptTimestamp } from '../utils/receiptDateTime';
+import { CORRECTED_RECEIPT_LABEL, KITCHEN_REPRINT_LABEL, OFFLINE_RECEIPT_LABEL, receiptText, type ReceiptCopy } from '../utils/receiptText';
 import { prepareReceiptPrint, printReceipt } from '../utils/printReceipt';
 import { Button } from './ui/Button';
 import { Select } from './ui/Field';
@@ -19,16 +20,26 @@ interface ThermalReceiptModalProps {
   settings: PrinterSettings;
   onClose: () => void;
   onRequestRefund?: (order: Order) => void;
+  onRequestCorrection?: (order: Order) => void;
   initialTab?: ReceiptTab;
   initialRefundId?: string;
   copy?: ReceiptCopy;
 }
 
+/** Corrections are same-day only; the server applies the same rule when saving. */
+function isCurrentBusinessDay(order: Order, settings: PrinterSettings): boolean {
+  try {
+    const dayOf = (instant: Date) => businessDate(instant, settings.timeZone, settings.dayCutoffHour);
+    return (order.businessDate || dayOf(new Date(receiptTimestamp(order.createdAt)))) === dayOf(new Date());
+  } catch { return false; }
+}
+
 export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
-  order,
+  order: savedOrder,
   settings,
   onClose,
   onRequestRefund,
+  onRequestCorrection,
   initialTab,
   initialRefundId,
   copy,
@@ -48,7 +59,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   useEffect(() => {
     setActiveTab(defaultTab);
     setRefundId(initialRefundId);
-  }, [order?.id, defaultTab, initialRefundId]);
+  }, [savedOrder?.id, defaultTab, initialRefundId]);
 
   useEffect(() => {
     let restore: (() => void) | undefined;
@@ -71,7 +82,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     };
   }, [paperWidth, onClose]);
 
-  if (!order) return null;
+  if (!savedOrder) return null;
+  // Slips show the corrected order; refund records and actions use the saved one.
+  const order = correctedOrder(savedOrder);
+  const isCorrected = order !== savedOrder;
   const assignedToken = assignedPickupToken(order);
   const tokenLabel = assignedToken === null ? 'Awaiting save' : `#${assignedToken}`;
   const referenceLabel = assignedToken === null ? 'Reference' : 'Order';
@@ -80,9 +94,10 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const isDraft = order.persistenceState === 'draft';
   const isRejected = order.persistenceState === 'rejected';
   const offlineCopy = copy === 'offline';
-  const refunds = order.refunds ?? [];
+  const refunds = savedOrder.refunds ?? [];
   const refund = refunds.find(entry => entry.id === refundId) ?? refunds.at(-1);
-  const refundReason = refund && (REFUND_REASONS.find(reason => reason.code === refund.reasonCode)?.label ?? refund.reasonCode);
+  const refundReason = refund && refundReasonLabel(refund.reasonCode);
+  const isCorrectionSlip = refund?.reasonCode === ORDER_CORRECTION_REASON;
   const canRefund = Boolean(
     onRequestRefund
     && !offlineCopy
@@ -90,6 +105,16 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
     && order.status !== 'cancelled'
     && order.status !== 'refunded'
     && order.items.some(item => item.quantity - (item.refundedQuantity ?? 0) > 0),
+  );
+  const canCorrect = Boolean(
+    onRequestCorrection
+    && !offlineCopy
+    && order.persistenceState === 'saved'
+    && order.status !== 'cancelled'
+    && order.status !== 'refunded'
+    && (REFUND_PAYOUT_METHODS as string[]).includes(order.paymentMethod)
+    && order.items.reduce((sum, item) => sum + item.quantity - (item.refundedQuantity ?? 0), 0) > 1
+    && isCurrentBusinessDay(order, settings),
   );
   const persistenceLabel = isPending
     ? 'PENDING — awaiting server save'
@@ -104,7 +129,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             : '';
 
   const orderDateTime = formatReceiptDateTime(order.createdAt, settings.timeZone);
-  const printStatus = [offlineCopy ? OFFLINE_RECEIPT_LABEL : '', persistenceLabel].filter(Boolean).join(' • ');
+  const printStatus = [offlineCopy ? OFFLINE_RECEIPT_LABEL : '', isCorrected ? CORRECTED_RECEIPT_LABEL : '', persistenceLabel].filter(Boolean).join(' • ');
 
   const handlePrint = async () => {
     if (!printArea.current || isPrinting) return;
@@ -119,7 +144,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   };
 
   const handleCopy = () => {
-    navigator.clipboard.writeText(receiptText(order, settings, paperWidth, activeTab, refund, copy));
+    navigator.clipboard.writeText(receiptText(savedOrder, settings, paperWidth, activeTab, refund, copy));
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };
@@ -150,7 +175,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               { value: 'both', label: 'Both Slips (2)' },
               { value: 'customer', label: 'Customer Slip' },
               { value: 'kitchen', label: 'Kitchen Slip (KOT)' },
-              ...(refund ? [{ value: 'refund' as const, label: 'Refund Slip' }] : []),
+              ...(refund ? [{ value: 'refund' as const, label: isCorrectionSlip ? 'Correction Slip' : 'Refund Slip' }] : []),
             ]}
           />
 
@@ -284,6 +309,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 <span>{isPending ? 'TOTAL' : isDraft ? 'TOTAL (UNPAID)' : 'TOTAL PAID'}</span>
                 <span>{formatPKR(order.totalPaisa)}</span>
               </div>
+              {isCorrected && <div className="flex justify-between text-xs font-bold text-pos-muted"><span>Before correction</span><span>{formatPKR(savedOrder.totalPaisa)}</span></div>}
               <div className="flex justify-between text-xs text-pos-muted pt-0.5">
                 <span className="font-bold">Payment Mode</span>
                 <span className="uppercase font-black">{order.paymentMethod}</span>
@@ -413,7 +439,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             <div className="text-center pb-3 border-b-2 border-dashed border-pos-control">
               {offlineCopy && <p className="font-bold">{OFFLINE_RECEIPT_LABEL}</p>}
               <span className="text-xs uppercase font-bold tracking-widest text-pos-danger-text block mb-1">
-                Refund Credit Note
+                {isCorrectionSlip ? 'Order Correction' : 'Refund Credit Note'}
               </span>
               <h2 className="text-lg font-black tracking-tight text-pos-text">
                 {settings.storeName || 'Maltiva Crust'}
@@ -424,18 +450,18 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             </div>
 
             <div className="py-2.5 my-2 px-3 bg-pos-inset rounded-lg border border-pos-border space-y-0.5 text-xs">
-              <p className="font-bold text-pos-text">Refund #: {refund.refundNumber}</p>
+              <p className="font-bold text-pos-text">{isCorrectionSlip ? 'Correction' : 'Refund'} #: {refund.refundNumber}</p>
               <p className="text-pos-secondary">Original Order: {order.orderNumber}</p>
               <time className="block text-pos-muted" dateTime={refund.createdAt}>{formatReceiptDateTime(refund.createdAt, settings.timeZone)}</time>
-              <p className="text-pos-muted">Requested by: {refund.requestedByName}</p>
-              <p className="text-pos-muted">Approved by: {refund.approvedByName}</p>
+              <p className="text-pos-muted">{isCorrectionSlip ? 'Corrected by' : 'Requested by'}: {refund.requestedByName}</p>
+              {!isCorrectionSlip && <p className="text-pos-muted">Approved by: {refund.approvedByName}</p>}
               <p className="text-pos-secondary font-semibold">Reason: {refundReason}</p>
               {refund.reasonNote && <p className="text-pos-muted">Note: {refund.reasonNote}</p>}
             </div>
 
             <div className="py-2.5 border-b-2 border-dashed border-pos-control space-y-2">
               <div className="flex justify-between text-xs font-black text-pos-muted uppercase pb-1 border-b border-pos-border">
-                <span>Returned Item</span>
+                <span>{isCorrectionSlip ? 'Removed Item' : 'Returned Item'}</span>
                 <span>Credit</span>
               </div>
               {refund.items.map(ri => (
@@ -450,7 +476,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
             <div className="py-2.5 space-y-1 text-xs font-semibold">
               <div className="flex justify-between text-base font-black text-pos-danger-text">
-                <span>REFUND TOTAL</span>
+                <span>{isCorrectionSlip ? 'GIVEN BACK' : 'REFUND TOTAL'}</span>
                 <span>-{formatPKR(refund.totalPaisa)}</span>
               </div>
               <div className="flex justify-between text-xs text-pos-muted">
@@ -473,12 +499,18 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
             {copied ? <Check className="w-4 h-4 text-pos-success-text" /> : <Copy className="w-4 h-4" />}
             <span>{copied ? 'Copied to Clipboard' : 'Copy Text (ESC/POS)'}</span>
           </Button>
+          {canCorrect && (
+            <Button variant="outline" disabled={isPrinting} onClick={() => onRequestCorrection!(savedOrder)}>
+              <PencilLine className="w-4 h-4" />
+              <span>Correct Order</span>
+            </Button>
+          )}
           {canRefund && (
             <Button
               type="button"
               variant="soft-destructive"
               disabled={isPrinting}
-              onClick={() => onRequestRefund!(order)}
+              onClick={() => onRequestRefund!(savedOrder)}
             >
               <RotateCcw className="w-4 h-4" />
               <span>Refund / Return</span>
@@ -503,7 +535,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
                 : activeTab === 'customer'
                   ? 'Customer Slip'
                   : activeTab === 'refund'
-                    ? 'Refund Slip'
+                    ? isCorrectionSlip ? 'Correction Slip' : 'Refund Slip'
                     : 'Kitchen Slip'}
             </span>
           </Button>

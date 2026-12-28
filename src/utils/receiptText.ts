@@ -1,14 +1,17 @@
 import type { Order, OrderRefund, PrinterSettings } from '../types/pos';
-import { REFUND_REASONS } from '../shared/refundMath';
+import { correctedOrder, ORDER_CORRECTION_REASON, refundReasonLabel } from '../shared/refundMath';
 import { formatPKR } from './formatCurrency';
 import { assignedPickupToken } from './orderReference';
 import { formatReceiptDateTime } from './receiptDateTime';
 
 export type ReceiptCopy = 'reprint' | 'offline';
 export const OFFLINE_RECEIPT_LABEL = 'OFFLINE COPY';
+export const CORRECTED_RECEIPT_LABEL = 'CORRECTED RECEIPT';
 export const KITCHEN_REPRINT_LABEL = 'REPRINT — CHECK BEFORE PREPARING';
 
-export function receiptText(order: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen' | 'refund', refund: OrderRefund | undefined = order.refunds?.at(-1), copy?: ReceiptCopy): string {
+export function receiptText(savedOrder: Order, settings: PrinterSettings, paperWidth: '58mm' | '80mm', slip: 'both' | 'customer' | 'kitchen' | 'refund', refund: OrderRefund | undefined = savedOrder.refunds?.at(-1), copy?: ReceiptCopy): string {
+  const order = correctedOrder(savedOrder);
+  const isCorrected = order !== savedOrder;
   const columns = paperWidth === '58mm' ? 32 : 42;
   const length = (text: string) => Array.from(text).length;
   const wrap = (text: string, width: number): string[] => text.split(/\r?\n/).flatMap(paragraph => {
@@ -52,6 +55,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     rule('=');
     if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     if (status) add(status);
+    if (isCorrected) center(CORRECTED_RECEIPT_LABEL);
     center(settings.storeName || 'Maltiva Crust');
     center('COUNTER TAKEAWAY');
     center('Fresh food. Clear pickup.');
@@ -67,6 +71,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     rule(); row('SUBTOTAL:', formatPKR(order.subtotalPaisa));
     if (order.taxPaisa > 0) row('TAX:', formatPKR(order.taxPaisa));
     row('TOTAL PAYABLE:', formatPKR(order.totalPaisa));
+    if (isCorrected) row('BEFORE CORRECTION:', formatPKR(savedOrder.totalPaisa));
     row('PAYMENT MODE:', order.paymentMethod.toUpperCase());
     if (order.persistenceState === 'saved' && order.paymentMethod === 'cash' && order.cashTenderedPaisa != null) {
       row('CASH RECEIVED:', formatPKR(order.cashTenderedPaisa));
@@ -82,23 +87,23 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     rule('=');
   }
   if (slip === 'refund' && refund) {
-    const reasonLabel = REFUND_REASONS.find(r => r.code === refund.reasonCode)?.label || refund.reasonCode;
+    const isCorrection = refund.reasonCode === ORDER_CORRECTION_REASON;
     rule('=');
     if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     center(settings.storeName || 'Maltiva Crust');
-    center('*** REFUND CREDIT NOTE ***');
+    center(isCorrection ? '*** ORDER CORRECTION ***' : '*** REFUND CREDIT NOTE ***');
     rule();
-    add(`REFUND #: ${refund.refundNumber}`);
+    add(`${isCorrection ? 'CORRECTION' : 'REFUND'} #: ${refund.refundNumber}`);
     add(`ORIG ORDER: ${order.orderNumber}`);
     add(`DATE: ${formatReceiptDateTime(refund.createdAt, settings.timeZone)}`);
-    add(`REQUESTED BY: ${refund.requestedByName}`);
-    add(`APPROVED BY: ${refund.approvedByName}`);
-    add(`REASON: ${reasonLabel}`);
+    add(`${isCorrection ? 'CORRECTED' : 'REQUESTED'} BY: ${refund.requestedByName}`);
+    if (!isCorrection) add(`APPROVED BY: ${refund.approvedByName}`);
+    add(`REASON: ${refundReasonLabel(refund.reasonCode)}`);
     if (refund.reasonNote) add(`NOTE: ${refund.reasonNote}`);
-    rule(); row('QTY RETURNED', 'CREDIT'); rule();
+    rule(); row(isCorrection ? 'QTY REMOVED' : 'QTY RETURNED', 'CREDIT'); rule();
     refund.items.forEach(ri => row(`${ri.quantity}x ${ri.productName}`, `-${formatPKR(ri.totalPaisa)}`));
     rule();
-    row('REFUND TOTAL:', `-${formatPKR(refund.totalPaisa)}`);
+    row(isCorrection ? 'GIVEN BACK:' : 'REFUND TOTAL:', `-${formatPKR(refund.totalPaisa)}`);
     row('PAYOUT MODE:', refund.payoutMethod.toUpperCase());
     rule('=');
   }
@@ -107,6 +112,7 @@ export function receiptText(order: Order, settings: PrinterSettings, paperWidth:
     rule('=');
     if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     if (status) add(status);
+    if (isCorrected) center(CORRECTED_RECEIPT_LABEL);
     center('*** KITCHEN SLIP - TAKEAWAY ***');
     if (copy) center(KITCHEN_REPRINT_LABEL);
     center(`TOKEN #: ${token}`);
