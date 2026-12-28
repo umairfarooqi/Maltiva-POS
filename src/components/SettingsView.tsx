@@ -6,6 +6,7 @@ import { PosStorage } from '../services/storage';
 import { ConfirmDialog } from './ui/Dialog';
 import { Page, PageHeader } from './ui/Page';
 import { SettingsSection, SwitchRow } from './ui/SettingsSection';
+import { RECEIPT_LINE_MAX_LENGTH, receiptLines } from '../utils/receiptLines';
 import { ThemePicker } from './ThemePicker';
 import { DatabaseMaintenance } from './DatabaseMaintenance';
 import { Button } from './ui/Button';
@@ -115,6 +116,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   onChange={e => setFormData({ ...formData, whatsApp: e.target.value })} />
               </div>
             </div>
+          </SettingsSection>
+
+          <SettingsSection title="Receipt text" description="Lines on the customer slip. Clear a line to leave it off.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {([
+                ['receiptHeading', 'Line under the store name'],
+                ['receiptThankYou', 'Thank-you message'],
+                ['receiptContact', 'Last line'],
+              ] as const).map(([key, label]) => (
+                <div key={key}>
+                  <label htmlFor={`settingsview-${key}`} className="pos-label">{label}</label>
+                  <Input id={`settingsview-${key}`} type="text" maxLength={RECEIPT_LINE_MAX_LENGTH} className="w-full"
+                    value={receiptLines(formData)[key]}
+                    onChange={e => setFormData({ ...formData, [key]: e.target.value })} />
+                </div>
+              ))}
+            </div>
+            <p className="text-xs text-pos-muted">Once you edit the thank-you message or last line, it stops following the store name and WhatsApp number. Save, then use Print test slip to check.</p>
           </SettingsSection>
 
           <SettingsSection title="Sales tax" description="Applied to every new order.">

@@ -57,4 +57,19 @@ describe('category deletion and local images (server)', () => {
       whatsApp: '03001234567',
     });
   });
+
+  it('keeps receipt lines unset until edited, then stores edited and cleared ones', async () => {
+    const read = async () => (await request('/api/settings/printer', 'GET')).json();
+    expect(await read()).not.toHaveProperty('receiptHeading');
+
+    expect((await request('/api/settings/printer', 'PUT', { receiptHeading: 'Drive Through', receiptContact: '' })).status).toBe(200);
+    const saved = await read();
+    expect(saved).toMatchObject({ receiptHeading: 'Drive Through', receiptContact: '' });
+    expect(saved).not.toHaveProperty('receiptThankYou');
+
+    for (const receiptHeading of [5, 'x'.repeat(201)]) {
+      expect((await request('/api/settings/printer', 'PUT', { receiptHeading })).status).toBe(400);
+    }
+    expect(await read()).toMatchObject({ receiptHeading: 'Drive Through' });
+  });
 });

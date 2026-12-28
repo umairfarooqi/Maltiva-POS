@@ -8,6 +8,7 @@ import { formatPKR } from '../utils/formatCurrency';
 import { assignedPickupToken } from '../utils/orderReference';
 import { formatReceiptDateTime, receiptTimestamp } from '../utils/receiptDateTime';
 import { CORRECTED_RECEIPT_LABEL, KITCHEN_REPRINT_LABEL, OFFLINE_RECEIPT_LABEL, receiptText, type ReceiptCopy } from '../utils/receiptText';
+import { receiptLines } from '../utils/receiptLines';
 import { prepareReceiptPrint, printReceipt } from '../utils/printReceipt';
 import { Button } from './ui/Button';
 import { Select } from './ui/Field';
@@ -89,6 +90,7 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   const isCorrected = order !== savedOrder;
   const assignedToken = assignedPickupToken(order);
   const tokenLabel = assignedToken === null ? 'Awaiting save' : `#${assignedToken}`;
+  const text = receiptLines(settings);
   const referenceLabel = assignedToken === null ? 'Reference' : 'Order';
 
   const isPending = order.persistenceState === 'pending';
@@ -220,12 +222,12 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
               <h2 className="text-lg font-black tracking-tight text-pos-text">
                 {settings.storeName || 'Maltiva Crust'}
               </h2>
-              <p className="text-xs font-bold text-pos-secondary mt-0.5">
-                Counter Takeaway
-              </p>
-              <p className="text-xs font-semibold text-pos-muted mt-0.5">
-                {settings.tagline || 'Fresh food. Clear pickup.'}
-              </p>
+              {text.receiptHeading && <p className="text-xs font-bold text-pos-secondary mt-0.5">
+                {text.receiptHeading}
+              </p>}
+              {text.tagline && <p className="text-xs font-semibold text-pos-muted mt-0.5">
+                {text.tagline}
+              </p>}
               {settings.address && (
                 <p className="text-xs font-semibold text-pos-muted">
                   {settings.address}
@@ -331,9 +333,9 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
 
             {/* Customer Footer */}
             <div className="pt-3 text-center text-xs font-semibold text-pos-muted space-y-1">
-              <p className="font-bold text-pos-secondary">Thank you for ordering at {settings.storeName || 'Maltiva Crust'}!</p>
-              <p>{settings.tagline || 'Fresh food. Clear pickup.'}</p>
-              {settings.whatsApp && <p className="font-bold">Order / WhatsApp: {settings.whatsApp}</p>}
+              {text.receiptThankYou && <p className="font-bold text-pos-secondary">{text.receiptThankYou}</p>}
+              {text.tagline && <p>{text.tagline}</p>}
+              {text.receiptContact && <p className="font-bold">{text.receiptContact}</p>}
             </div>
           </div>
         )}

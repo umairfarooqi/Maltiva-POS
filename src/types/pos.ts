@@ -252,6 +252,10 @@ export interface PrinterSettings {
   tagline: string;
   address: string;
   whatsApp: string;
+  /** Customer-slip lines. Unset uses the default text; an empty string hides the line. */
+  receiptHeading?: string;
+  receiptThankYou?: string;
+  receiptContact?: string;
   taxBp: number;
   paperWidth: '80mm' | '58mm';
   autoPrintDualSlips: boolean;

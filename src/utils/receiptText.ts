@@ -3,6 +3,7 @@ import { correctedOrder, ORDER_CORRECTION_REASON, refundReasonLabel } from '../s
 import { formatPKR } from './formatCurrency';
 import { assignedPickupToken } from './orderReference';
 import { formatReceiptDateTime } from './receiptDateTime';
+import { receiptLines } from './receiptLines';
 
 export type ReceiptCopy = 'reprint' | 'offline';
 export const OFFLINE_RECEIPT_LABEL = 'OFFLINE COPY';
@@ -52,13 +53,14 @@ export function receiptText(savedOrder: Order, settings: PrinterSettings, paperW
   };
 
   if (slip === 'both' || slip === 'customer') {
+    const text = receiptLines(settings);
     rule('=');
     if (copy === 'offline') center(OFFLINE_RECEIPT_LABEL);
     if (status) add(status);
     if (isCorrected) center(CORRECTED_RECEIPT_LABEL);
     center(settings.storeName || 'Maltiva Crust');
-    center('COUNTER TAKEAWAY');
-    center('Fresh food. Clear pickup.');
+    if (text.receiptHeading) center(text.receiptHeading.toUpperCase());
+    if (text.tagline) center(text.tagline);
     if (settings.address) center(settings.address);
     if (settings.whatsApp) center(`WhatsApp: ${settings.whatsApp}`);
     rule();
@@ -81,9 +83,10 @@ export function receiptText(savedOrder: Order, settings: PrinterSettings, paperW
       row('REFUNDED:', `-${formatPKR(order.refundedPaisa!)}`);
       row('NET PAID:', formatPKR(Math.max(0, order.totalPaisa - order.refundedPaisa!)));
     }
-    rule(); center(`Thank you for ordering at ${settings.storeName || 'Maltiva Crust'}!`);
-    center('Fresh food. Clear pickup.');
-    if (settings.whatsApp) center(`Order / WhatsApp: ${settings.whatsApp}`);
+    rule();
+    if (text.receiptThankYou) center(text.receiptThankYou);
+    if (text.tagline) center(text.tagline);
+    if (text.receiptContact) center(text.receiptContact);
     rule('=');
   }
   if (slip === 'refund' && refund) {

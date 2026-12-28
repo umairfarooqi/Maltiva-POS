@@ -24,6 +24,7 @@ import {
   INITIAL_PRINTER_SETTINGS
 } from './src/data/initialData';
 import { Order, Category, User, InventoryLog, PrinterSettings } from './src/types/pos';
+import { RECEIPT_LINE_MAX_LENGTH } from './src/utils/receiptLines';
 
 // Utility to handle JSON in SQLite (for arrays/objects)
 const stringifyJson = (val: any) => JSON.stringify(val);
@@ -234,6 +235,10 @@ function readPrinterSettings(database: typeof db): PrinterSettings {
     tagline: settingsMap.tagline || '',
     address: settingsMap.address || '',
     whatsApp: settingsMap.whatsApp || '',
+    // Left unset until edited, so the defaults keep following the store details.
+    receiptHeading: settingsMap.receiptHeading,
+    receiptThankYou: settingsMap.receiptThankYou,
+    receiptContact: settingsMap.receiptContact,
     ...taxSettings(database),
     moneySchemaVersion: 2,
     paperWidth: settingsMap.paperWidth || '58mm',
@@ -825,6 +830,11 @@ async function startServer() {
     if (data.voidOrderPermission !== undefined && !['admin', 'manager', 'cashier'].includes(data.voidOrderPermission)) {
       problem('Order void permission must be admin, manager, or cashier');
     }
+    for (const key of ['receiptHeading', 'receiptThankYou', 'receiptContact']) {
+      if (data[key] !== undefined && (typeof data[key] !== 'string' || data[key].length > RECEIPT_LINE_MAX_LENGTH)) {
+        problem(`Receipt lines must be text of at most ${RECEIPT_LINE_MAX_LENGTH} characters`);
+      }
+    }
     const stmt = db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
 
     const settingsToSave = {
@@ -832,6 +842,9 @@ async function startServer() {
       tagline: data.tagline,
       address: data.address,
       whatsApp: data.whatsApp,
+      receiptHeading: data.receiptHeading,
+      receiptThankYou: data.receiptThankYou,
+      receiptContact: data.receiptContact,
       globalLowStockThreshold: data.globalLowStockThreshold === undefined ? undefined : String(integer(data.globalLowStockThreshold, 'Low-stock threshold')),
       kitchenPrinterEnabled: data.kitchenPrinterEnabled === undefined ? undefined : String(Boolean(data.kitchenPrinterEnabled)),
       voidOrderPermission: data.voidOrderPermission,
