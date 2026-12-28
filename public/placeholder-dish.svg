@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" fill="none">
-  <rect width="240" height="240" rx="16" fill="#161B20"/>
-  <circle cx="120" cy="112" r="44" fill="#20272F" stroke="#262E37" stroke-width="2"/>
-  <path d="M88 116h64c0 17.673-14.327 32-32 32s-32-14.327-32-32z" fill="#13352F" stroke="#52DEC6" stroke-width="3" stroke-linejoin="round"/>
-  <path d="M80 116h80" stroke="#52DEC6" stroke-width="3" stroke-linecap="round"/>
-  <path d="M120 78v6" stroke="#52DEC6" stroke-width="3" stroke-linecap="round"/>
-  <path d="M94 116c0-14.359 11.641-26 26-26s26 11.641 26 26" stroke="#52DEC6" stroke-width="3" stroke-linecap="round"/>
-  <rect x="98" y="156" width="44" height="4" rx="2" fill="#52DEC6" opacity="0.5"/>
+  <circle cx="120" cy="112" r="44" fill="#8e8a84" fill-opacity="0.14" stroke="#8e8a84" stroke-opacity="0.35" stroke-width="2"/>
+  <path d="M88 116h64c0 17.673-14.327 32-32 32s-32-14.327-32-32z" fill="#8e8a84" fill-opacity="0.2" stroke="#8e8a84" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M80 116h80" stroke="#8e8a84" stroke-width="3" stroke-linecap="round"/>
+  <path d="M120 78v6" stroke="#8e8a84" stroke-width="3" stroke-linecap="round"/>
+  <path d="M94 116c0-14.359 11.641-26 26-26s26 11.641 26 26" stroke="#8e8a84" stroke-width="3" stroke-linecap="round"/>
+  <rect x="98" y="156" width="44" height="4" rx="2" fill="#8e8a84" opacity="0.5"/>
 </svg>

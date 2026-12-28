@@ -1,7 +1,20 @@
 @import "tailwindcss";
 @import "@fontsource-variable/plus-jakarta-sans";
 
+/* Four working sizes: 13 caption, 14 body, 16 section, 20 page title. */
+@theme {
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+}
+
 @theme inline {
+  --radius-pos-inner: var(--pos-radius-inner);
+  --shadow-pos-popover: var(--pos-shadow-popover);
+  --shadow-pos-thumb: var(--pos-shadow-thumb);
+  --color-pos-field: var(--pos-field);
+  --color-pos-track: var(--pos-track);
+  --color-pos-thumb: var(--pos-thumb);
+  --ease-pos: var(--pos-ease-out);
   --color-pos-canvas: var(--pos-canvas);
   --color-pos-chrome: var(--pos-chrome);
   --color-pos-surface: var(--pos-surface);
@@ -79,6 +92,252 @@
   background-color: var(--pos-surface);
   border: 1px solid var(--pos-border);
   border-radius: var(--pos-radius-panel);
+  box-shadow: var(--pos-shadow-card);
+
+  @media print {
+    box-shadow: none;
+  }
+}
+
+/* Caption above a form control. */
+@utility pos-label {
+  display: block;
+  margin-bottom: 0.375rem;
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 500;
+  color: var(--pos-secondary);
+}
+
+/* One table look for every report and list. */
+@utility pos-table {
+  width: 100%;
+  text-align: left;
+  font-size: var(--text-sm);
+  line-height: 1.25rem;
+  font-variant-numeric: tabular-nums;
+
+  & thead th {
+    padding: 0.625rem 1rem;
+    font-size: var(--text-xs);
+    font-weight: 500;
+    color: var(--pos-muted);
+    white-space: nowrap;
+    border-bottom: 1px solid var(--pos-border);
+  }
+
+  & tbody td {
+    padding: 0.75rem 1rem;
+    vertical-align: middle;
+  }
+
+  & tbody tr + tr td {
+    border-top: 1px solid var(--pos-divider);
+  }
+
+  & tbody tr {
+    transition: background-color var(--pos-transition-fast) ease;
+  }
+
+  @media (hover: hover) {
+    & tbody tr:hover {
+      background-color: var(--pos-inset);
+    }
+  }
+}
+
+/* On/off setting: a native checkbox drawn as a switch. */
+@utility pos-switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 2.75rem;
+  height: 1.625rem;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 9999px;
+  background-color: var(--pos-control);
+  cursor: pointer;
+  transition: background-color var(--pos-transition-fast) ease;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0.1875rem;
+    left: 0.1875rem;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 9999px;
+    background-color: var(--pos-switch-thumb);
+    transition: transform 180ms var(--pos-ease-out);
+  }
+
+  &:checked {
+    background-color: var(--pos-action);
+  }
+
+  &:checked::after {
+    transform: translateX(1.125rem);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+}
+
+/* Dialogs fade and rise slightly from the centre. Closing is immediate so checkout never waits. */
+[data-pos-backdrop] {
+  transition: opacity 160ms ease;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+[data-pos-dialog] {
+  transition: opacity 160ms ease, transform var(--pos-transition-enter) var(--pos-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+/* Side panels slide in from their own edge. */
+[data-pos-dialog='left'] {
+  @starting-style {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+}
+
+[data-pos-dialog='right'] {
+  @starting-style {
+    opacity: 1;
+    transform: translateX(100%);
+  }
+}
+
+/* Menus and notices settle in from the control that opened them. */
+.pos-popover {
+  transition: opacity 130ms ease, transform 160ms var(--pos-ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+@media print {
+  [data-pos-dialog],
+  [data-pos-backdrop] {
+    transition: none !important;
+  }
+}
+
+/* Dropdowns: styled list in Electron and current Chrome, native list elsewhere. */
+@supports (appearance: base-select) {
+  select.pos-select,
+  select.pos-select::picker(select) {
+    appearance: base-select;
+  }
+
+  select.pos-select {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+
+  select.pos-select::picker-icon {
+    content: '';
+    flex-shrink: 0;
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-block-end: 0.25rem;
+    border-right: 1.5px solid var(--pos-muted);
+    border-bottom: 1.5px solid var(--pos-muted);
+    rotate: 45deg;
+    transition: rotate 160ms var(--pos-ease-out), margin 160ms var(--pos-ease-out);
+  }
+
+  select.pos-select:open::picker-icon {
+    rotate: 225deg;
+    margin-block-end: -0.25rem;
+  }
+
+  select.pos-select::picker(select) {
+    margin-block: 0.375rem;
+    padding: 0.25rem;
+    min-width: anchor-size(width);
+    max-height: min(20rem, 60dvh);
+    border: 1px solid var(--pos-border);
+    border-radius: var(--pos-radius-control);
+    background-color: var(--pos-surface);
+    color: var(--pos-text);
+    box-shadow: var(--pos-shadow-popover);
+    opacity: 0;
+    transform: translateY(-4px);
+    transition: opacity 130ms ease, transform 160ms var(--pos-ease-out), overlay 160ms allow-discrete, display 160ms allow-discrete;
+  }
+
+  select.pos-select:open::picker(select) {
+    opacity: 1;
+    transform: none;
+
+    @starting-style {
+      opacity: 0;
+      transform: translateY(-4px);
+    }
+  }
+
+  select.pos-select option {
+    min-height: 2.5rem;
+    padding: 0.375rem 0.625rem;
+    border-radius: var(--pos-radius-inner);
+    font-size: var(--text-sm);
+    outline: none;
+    cursor: pointer;
+  }
+
+  select.pos-select option:is(:hover, :focus-visible) {
+    background-color: var(--pos-raised);
+  }
+
+  select.pos-select option:checked {
+    font-weight: 600;
+  }
+
+  select.pos-select option:disabled {
+    color: var(--pos-muted);
+    cursor: default;
+  }
+
+  select.pos-select option::checkmark {
+    order: 1;
+    margin-inline-start: auto;
+    color: var(--pos-accent);
+  }
+
+  select.pos-select selectedcontent,
+  select.pos-select option {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+input[type='date']::-webkit-calendar-picker-indicator {
+  opacity: 0.6;
+  cursor: pointer;
+}
+
+/* The receipt keeps its own print-tested sizes, independent of screen type. */
+#thermal-receipt-print-area {
+  --pos-radius-panel: 0.625rem;
+  --text-xs: 0.75rem;
+  --text-xs--line-height: calc(1 / 0.75);
 }
 
 button.bg-pos-action:not(:disabled):active {
@@ -96,20 +355,12 @@ button.bg-pos-action:not(:disabled):active {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--pos-control);
+  background: var(--pos-strong);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--pos-muted);
-}
-
-.pos-card-shadow {
-  box-shadow: none;
-}
-
-.pos-card-rounded {
-  border-radius: var(--pos-radius-panel);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -236,10 +487,6 @@ button.bg-pos-action:not(:disabled):active {
   color: var(--pos-accent);
 }
 
-.theme-switch-thumb {
-  background-color: var(--pos-switch-thumb);
-}
-
 /* Portal ancestors must not clip the print-only receipt. */
 @media print {
 
@@ -268,9 +515,6 @@ button.bg-pos-action:not(:disabled):active {
     height: 10px;
   }
 
-  .category-actions {
-    display: flex;
-  }
 }
 
 @media screen and (any-pointer: coarse) {

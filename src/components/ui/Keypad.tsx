@@ -21,7 +21,7 @@ export function Keypad({ bottomRow, onPress, disabled = false, className = '' }:
       {[...DIGITS, ...bottomRow].map(key => (
         <Button key={key.value} variant={key.secondary ? 'ghost' : 'secondary'} size="key" disabled={disabled}
           aria-label={key.ariaLabel} onClick={() => onPress(key.value)}
-          className={key.secondary ? 'border border-pos-border bg-pos-inset' : ''}>
+          >
           {key.label ?? key.value}
         </Button>
       ))}

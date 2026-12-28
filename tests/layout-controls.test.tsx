@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Sidebar } from '../src/components/Sidebar';
 import { OrderLineView } from '../src/components/OrderLineView';
-import { Product } from '../src/types/pos';
+import { Category, Product } from '../src/types/pos';
 import { SettingsView } from '../src/components/SettingsView';
 import { PosStorage } from '../src/services/storage';
 import { CartDrawer } from '../src/components/CartDrawer';
@@ -42,6 +42,36 @@ describe('layout controls', () => {
     for (const name of ['Dishes & Deals', 'Profit & Loss', 'Staff', 'Settings']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     }
+  });
+
+  it('searches the whole menu from any category and clears with Escape', async () => {
+    const user = userEvent.setup();
+    const drink = { ...product, id: 'product-2', name: 'Mint Drink', categoryId: 'cat-drinks', categoryName: 'Drinks' };
+    const pizza = { ...product, id: 'product-3', name: 'Tikka Pizza', categoryId: 'cat-pizza', categoryName: 'Pizza' };
+    const categories = [{ id: 'cat-all', name: 'All Menu' }, { id: 'cat-drinks', name: 'Drinks' }] as Category[];
+    render(<OrderLineView products={[drink, pizza]} categories={categories} cart={[]}
+      onQuickAddToCart={vi.fn()} onQuickDecrementFromCart={vi.fn()} onOpenVariationModal={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: /^Drinks/ }));
+    expect(screen.queryByText('Tikka Pizza')).not.toBeInTheDocument();
+    await user.keyboard('/');
+    const search = screen.getByRole('textbox', { name: 'Search menu items' });
+    expect(search).toHaveFocus();
+    await user.keyboard('tikka');
+    expect(search).toHaveValue('tikka');
+    expect(screen.getByText('Tikka Pizza')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(search).toHaveValue('');
+    expect(screen.queryByText('Tikka Pizza')).not.toBeInTheDocument();
+    expect(screen.getByText('Mint Drink')).toBeInTheDocument();
+  });
+
+  it('switches theme from the sidebar', async () => {
+    const user = userEvent.setup();
+    render(<Sidebar activeTab="order_line" onSelectTab={vi.fn()} userRole="cashier" userName="Cashier" onLogout={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Use light theme' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    await user.click(screen.getByRole('button', { name: 'Use dark theme' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
   });
 
   it('changes a selected product quantity once per tap without bubbling to the card', async () => {

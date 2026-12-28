@@ -46,4 +46,17 @@ describe('touch cash entry', () => {
     expect(screen.getByRole('button', { name: '1000' })).toBeDisabled();
     expect(screen.getByLabelText('Cash Tendered')).toBeDisabled();
   });
+
+  it.each([
+    [36630, ['400', '500', '1000', '5000']],
+    [228520, ['2300', '2500', '3000', '5000']],
+    [50000, ['1000', '2000', '5000']],
+    [800000, ['9000', '10000']],
+  ])('offers only useful round amounts above a total of %i paisa', (total, expected) => {
+    render(<CartDrawer cart={[{ cartItemId: 'x', product: INITIAL_PRODUCTS[0], quantity: 1, selectedVariations: [], unitPricePaisa: total, unitCostPaisa: 0, totalPricePaisa: total, totalCostPaisa: 0 }]}
+      orderNumber="" tokenNumber={1} taxBp={0} paymentMethod="cash" isProcessing={false} onSelectPaymentMethod={vi.fn()} onPlaceOrder={vi.fn()}
+      onUpdateQuantity={vi.fn()} onRemoveItem={vi.fn()} onClearCart={vi.fn()} onOpenPrintModal={vi.fn()} />);
+    const group = screen.getByRole('group', { name: 'Quick cash amounts' });
+    expect([...group.querySelectorAll('button')].map(button => button.textContent)).toEqual(['Exact', ...expected]);
+  });
 });

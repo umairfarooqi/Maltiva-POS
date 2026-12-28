@@ -100,7 +100,7 @@ describe('workflow remediation', () => {
     render(<ManageDishesView {...managementProps} onDeleteProduct={remove} />);
     await user.click(screen.getByLabelText(`Actions for ${product.name}`)); await user.click(screen.getByRole('menuitem', { name: 'Delete Product' }));
     await user.click(screen.getByRole('button', { name: 'Yes, Delete' }));
-    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Server unreachable');
+    expect(within(screen.getByRole('alertdialog')).getByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'Yes, Delete' })).toBeEnabled();
   });
   it('does not delete cached products when the server rejects deletion', async () => {

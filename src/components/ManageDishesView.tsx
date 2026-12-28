@@ -10,20 +10,17 @@ import {
   Edit2,
   Trash2,
   Package,
-  TrendingUp,
   X,
-  PlusCircle,
-  AlertTriangle,
-  Minus,
 } from 'lucide-react';
 import { Product, Category, VariationGroup, User, DealBundleItem } from '../types/pos';
 import { formatPKR } from '../utils/formatCurrency';
 import { normalizeProduct } from '../utils/normalizeProduct';
 import { isEmbeddedImage } from '../utils/imageUpload';
 import { ImageUploadField } from './ImageUploadField';
-import { Dialog, DialogHeader } from './ui/Dialog';
+import { cleanLabel } from '../utils/cleanLabel';
+import { ConfirmDialog, Dialog, DialogHeader, dialogBody, dialogFooter } from './ui/Dialog';
+import { EmptyState, PageHeader } from './ui/Page';
 import { ProductStockBadge } from './ProductStockBadge';
-import { Badge } from './ui/Badge';
 import { Button } from './ui/Button';
 import { Input, Select, Textarea } from './ui/Field';
 import { QuantityStepper } from './ui/QuantityStepper';
@@ -561,95 +558,83 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex min-w-0 overflow-hidden bg-pos-surface">
-      {/* COLUMN 1: Categories Sidebar */}
-      <aside className="hidden md:flex w-72 shrink-0 flex-col justify-between border-r border-pos-border bg-pos-chrome px-3 py-5 select-none">
-        <div>
-          <div className="flex items-center justify-between mb-4 px-2">
-            <h2 className="text-sm font-bold text-pos-text tracking-tight">Dish Categories</h2>
-            <Button variant="ghost" size="icon-compact"
-              onClick={openCreateCategoryModal}
-              title="Add category"
-            >
-              <Plus className="w-4 h-4" />
-            </Button>
-          </div>
-          <div className="space-y-1.5 max-h-[calc(100vh-190px)] overflow-y-auto px-1 scrollbar-none">
-            {categories.map(cat => {
-              const isSelected = selectedCategoryId === cat.id;
-              const actualCount =
-                cat.id === 'cat-all'
-                  ? products.length
-                  : cat.id === 'cat-deals'
-                    ? products.filter(p => p.isDeal || p.categoryId === 'cat-deals').length
-                    : products.filter(p => p.categoryId === cat.id).length;
-              return (
-                <div
-                  key={cat.id}
-                  className={`group relative w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${isSelected
-                    ? 'bg-pos-surface text-pos-accent border-pos-accent'
-                    : 'bg-pos-surface border-pos-border/70 text-pos-secondary hover:border-pos-control hover:bg-pos-surface'
-                    }`}
-                >
-                  <button type="button" onClick={() => setSelectedCategoryId(cat.id)} aria-pressed={isSelected} className="flex min-h-pos-touch min-w-0 flex-1 items-center gap-2 truncate text-left">
-                    {isEmbeddedImage(cat.icon)
-                      ? <img src={cat.icon} alt="" className="h-6 w-6 shrink-0 rounded object-cover" />
-                      : <span className="w-6 text-center text-base shrink-0">{cat.icon || '🍽'}</span>}
-                    <span className="truncate">{cat.name}</span>
-                  </button>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span
-                      className={`min-w-5 text-center text-xs px-1.5 py-0.5 rounded-full tabular-nums transition-opacity ${isSelected ? 'bg-pos-action text-pos-action-text' : 'bg-pos-raised text-pos-muted'
-                        } `}
+    <div className="flex min-w-0 flex-1 overflow-hidden bg-pos-canvas">
+      <aside aria-label="Categories" className="hidden w-64 shrink-0 select-none flex-col border-r border-pos-divider bg-pos-chrome md:flex">
+        <h2 className="px-5 pb-2 pt-6 text-sm font-medium text-pos-muted">Categories</h2>
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+          {categories.map(cat => {
+            const isSelected = selectedCategoryId === cat.id;
+            const actualCount =
+              cat.id === 'cat-all'
+                ? products.length
+                : cat.id === 'cat-deals'
+                  ? products.filter(p => p.isDeal || p.categoryId === 'cat-deals').length
+                  : products.filter(p => p.categoryId === cat.id).length;
+            return (
+              <div
+                key={cat.id}
+                className={`flex items-center rounded-pos-control pr-1 text-sm transition-colors duration-[var(--pos-transition-fast)] ${isSelected
+                  ? 'bg-pos-selected font-medium text-pos-text'
+                  : 'text-pos-secondary hover:bg-pos-inset hover:text-pos-text'
+                  }`}
+              >
+                <button type="button" onClick={() => setSelectedCategoryId(cat.id)} aria-pressed={isSelected} className="flex min-h-pos-touch min-w-0 flex-1 cursor-pointer items-center gap-2.5 pl-3 text-left">
+                  {isEmbeddedImage(cat.icon)
+                    ? <img src={cat.icon} alt="" className="size-6 shrink-0 rounded-pos-inner object-cover" />
+                    : <span className="w-6 shrink-0 text-center text-base" aria-hidden="true">{cat.icon || '🍽'}</span>}
+                  <span className="min-w-0 flex-1 truncate">{cleanLabel(cat.name)}</span>
+                  <span className="pr-2 text-xs font-normal tabular-nums text-pos-muted">{actualCount}</span>
+                </button>
+                {cat.id !== 'cat-all' && (
+                  <div className={isSelected ? 'flex shrink-0' : 'hidden'}>
+                    <Button variant="ghost" size="icon-compact"
+                      onClick={e => openEditCategoryModal(cat, e)}
+                      aria-label={`Edit ${cat.name}`}
                     >
-                      {actualCount}
-                    </span>
+                      <Edit2 className="size-4" aria-hidden="true" />
+                    </Button>
+                    <Button variant="ghost-destructive" size="icon-compact"
+                      onClick={e => handleDeleteCategoryClick(cat.id, e)}
+                      aria-label={`Delete ${cat.name}`}
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </Button>
                   </div>
-                  {cat.id !== 'cat-all' && (
-                    <div className={`category-actions w-full shrink-0 items-center justify-end gap-1 rounded-md bg-pos-surface ${isSelected ? "flex" : "hidden group-hover:flex group-focus-within:flex"}`}>
-                      <Button variant="ghost" size="icon"
-                        type="button"
-                        onClick={e => openEditCategoryModal(cat, e)}
-                        aria-label={`Edit ${cat.name}`}
-                      >
-                        <Edit2 className="w-3 h-3" />
-                      </Button>
-                      <Button variant="ghost-destructive" size="icon"
-                        type="button"
-                        onClick={e => handleDeleteCategoryClick(cat.id, e)}
-                        aria-label={`Delete ${cat.name}`}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+                )}
+              </div>
+            );
+          })}
         </div>
-        <Button variant="primary" size="compact"
-          onClick={openCreateCategoryModal}
-          className="w-full"
-        >
-          <Plus className="w-4 h-4" />
-          Add Category
-        </Button>
+        <div className="border-t border-pos-divider p-3">
+          <Button variant="outline" onClick={openCreateCategoryModal} className="w-full">
+            <Plus className="size-4" aria-hidden="true" />
+            Add Category
+          </Button>
+        </div>
       </aside>
 
-      {/* COLUMN 2: Manage Dishes Main Area */}
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden px-5 py-5 lg:px-7 select-none">
-        <div className="md:hidden flex flex-wrap items-center gap-2 mb-4">
+      <main className="flex min-w-0 flex-1 select-none flex-col overflow-hidden px-4 pt-4 sm:px-6 sm:pt-5">
+        <div className="mb-4 flex flex-wrap items-center gap-2 md:hidden">
           <label htmlFor="mobile-category" className="text-sm text-pos-secondary">Category</label>
-          <Select size="compact" id="mobile-category" value={selectedCategoryId} onChange={e => setSelectedCategoryId(e.target.value)} className="min-w-[10rem] flex-1">{categories.map(cat => <option key={cat.id} value={cat.id}>{cat.name}</option>)}</Select>
-          <button type="button" onClick={openCreateCategoryModal} className="p-2 text-sm text-pos-accent">Add category</button>
-          {selectedCategoryId !== 'cat-all' && <><button type="button" onClick={() => openEditCategoryModal(activeCategory)} className="p-2 text-sm text-pos-accent">Edit category</button>{selectedCategoryId !== 'cat-uncategorized' && <button type="button" onClick={() => handleDeleteCategoryClick(selectedCategoryId)} className="p-2 text-sm text-pos-danger-text">Delete category</button>}</>}
+          <Select id="mobile-category" value={selectedCategoryId} onChange={e => setSelectedCategoryId(e.target.value)} className="min-w-[10rem] flex-1">{categories.map(cat => <option key={cat.id} value={cat.id}>{cleanLabel(cat.name)}</option>)}</Select>
+          <Button variant="ghost" onClick={openCreateCategoryModal}>Add category</Button>
+          {selectedCategoryId !== 'cat-all' && <><Button variant="ghost" onClick={() => openEditCategoryModal(activeCategory)}>Edit category</Button>{selectedCategoryId !== 'cat-uncategorized' && <Button variant="ghost-destructive" onClick={() => handleDeleteCategoryClick(selectedCategoryId)}>Delete category</Button>}</>}
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-pos-divider">
-          <h1 className="text-lg font-semibold text-pos-text tracking-tight">Manage Dishes</h1>
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <div className="relative w-full sm:w-56 lg:w-64">
-              <Search className="w-4 h-4 text-pos-muted absolute left-3 top-1/2 -translate-y-1/2" />
+        <PageHeader title="Dishes & Deals">
+          <Button variant="outline" onClick={openCreateDealModal}>Create Deal</Button>
+          <Button variant="primary" onClick={openCreateDishModal}>
+            <Plus className="size-4" aria-hidden="true" />
+            Add New Dish
+          </Button>
+        </PageHeader>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+          <h2 className="text-base font-semibold text-pos-text">
+            {cleanLabel(activeCategory.name)} <span className="ml-1 text-sm font-normal tabular-nums text-pos-muted">{categoryProducts.length}</span>
+          </h2>
+          <div className="flex flex-1 items-center justify-end gap-2">
+            <div className="relative min-w-0 flex-1 sm:max-w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-pos-muted" aria-hidden="true" />
               <Input
                 type="text"
                 placeholder="Search dishes or deals..."
@@ -658,55 +643,22 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 className="w-full pl-9 pr-3"
               />
             </div>
-            <Button variant="secondary" size="compact"
-              onClick={openCreateDealModal}
-            >
-              <PlusCircle className="w-4 h-4" />
-              Create Deal
-            </Button>
-            <Button variant="primary" size="compact"
-              onClick={openCreateDishModal}
-            >
-              <Plus className="w-4 h-4" />
-              Add New Dish
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between gap-3 py-4">
-          <h2 className="text-base font-semibold text-pos-text">
-            {activeCategory.name} <span className="text-sm font-medium text-pos-muted">({categoryProducts.length})</span>
-          </h2>
-          <div className="flex items-center gap-2">
-            <div className="pos-panel flex p-0.5">
-              <button
-                onClick={() => setViewMode('grid')}
-                title="Grid view"
-                className={`p-1.5 rounded-md transition ${viewMode === 'grid' ? 'bg-pos-raised text-pos-accent' : 'text-pos-muted'
-                  }`}
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setViewMode('list')}
-                title="List view"
-                className={`p-1.5 rounded-md transition ${viewMode === 'list' ? 'bg-pos-raised text-pos-accent' : 'text-pos-muted'
-                  }`}
-              >
-                <List className="w-4 h-4" />
-              </button>
+            <div role="group" aria-label="Layout" className="flex shrink-0">
+              {([['grid', 'Grid view', LayoutGrid], ['list', 'List view', List]] as const).map(([mode, label, Icon]) => (
+                <Button key={mode} variant={viewMode === mode ? 'secondary' : 'ghost'} size="icon" title={label} aria-label={label}
+                  aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}>
+                  <Icon className="size-4" aria-hidden="true" />
+                </Button>
+              ))}
             </div>
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-1 pb-3 scrollbar-none">
+        <div className="-mx-1 flex-1 overflow-y-auto px-1 pb-5 pt-px">
           {categoryProducts.length === 0 ? (
-            <div className="pos-panel h-full flex flex-col items-center justify-center text-center p-10 border-dashed">
-              <Package className="w-12 h-12 text-pos-border mb-3" />
-              <p className="text-sm font-semibold text-pos-secondary">No dishes found in this category</p>
-            </div>
+            <EmptyState title="No dishes found in this category">Add a dish, or clear the search.</EmptyState>
           ) : viewMode === 'grid' ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3.5">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3">
               {categoryProducts.map(rawProduct => {
                 const product = normalizeProduct(rawProduct);
                 const safePrice = Number(product.pricePaisa) || 0;
@@ -717,14 +669,14 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 return (
                   <div
                     key={product.id}
-                    className="pos-panel hover:border-pos-control transition-colors group relative cursor-pointer flex flex-col overflow-hidden"
+                    className="pos-panel relative flex flex-col overflow-hidden transition-colors duration-[var(--pos-transition-fast)] hover:border-pos-control"
                   >
-                    <div className="relative aspect-[4/3] w-full bg-pos-inset overflow-hidden">
+                    <div className="relative aspect-[16/10] w-full bg-pos-inset overflow-hidden">
                       <button
                         type="button"
                         aria-label={`Edit product image for ${product.name}`}
                         onClick={() => openEditDishModal(product)}
-                        className="absolute inset-0 w-full h-full"
+                        className="absolute inset-0 h-full w-full cursor-pointer"
                       >
                         <img
                           src={product.image}
@@ -734,11 +686,10 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                               event.currentTarget.src = '/placeholder-dish.svg';
                             }
                           }}
-                          className="w-full h-full object-cover group-hover:scale-105 transition duration-200"
+                          className="h-full w-full object-cover"
                         />
                       </button>
                       <div className="absolute top-2 left-2 flex items-center gap-1 pointer-events-none">
-                        {product.isDeal && <Badge tone="accent">Deal</Badge>}
                         <ProductStockBadge product={product} />
                       </div>
                       <Button variant="ghost" size="icon-compact"
@@ -746,7 +697,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                           e.stopPropagation();
                           toggleProductMenu(e, product.id);
                         }}
-                        className="absolute top-2 right-2 bg-pos-surface/80 backdrop-blur-sm"
+                        className="absolute right-2 top-2 bg-pos-surface!"
                         aria-label={`Actions for ${product.name}`}
                         aria-haspopup="menu"
                         aria-expanded={openMenuProductId === product.id}
@@ -756,34 +707,20 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </div>
 
                     <div className="p-3 flex flex-col flex-1">
-                      <span className="block truncate text-xs font-bold uppercase tracking-wider text-pos-accent">
-                        {product.isDeal ? 'Combo Deal' : product.categoryName}
+                      <span className="block truncate text-xs text-pos-muted">
+                        {product.isDeal ? 'Deal' : cleanLabel(product.categoryName)}
                       </span>
-                      <h3 className="min-h-10 mt-0.5 line-clamp-2 text-sm font-bold leading-snug text-pos-text">
+                      <h3 className="line-clamp-2 min-h-10 text-sm font-medium leading-5 text-pos-text">
                         <button type="button" className="text-left w-full" onClick={() => openEditDishModal(product)}>{product.name}</button>
                       </h3>
-                      <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 border-t border-pos-divider">
-                        <div className="flex flex-col">
-                          <span className="text-xs text-pos-muted">Price</span>
-                          <div className="flex items-baseline gap-1.5 flex-wrap">
-                            <span className="text-sm font-bold tabular-nums text-pos-text whitespace-nowrap">
-                              {formatPKR(safePrice)}
-                            </span>
-                            {product.originalPricePaisa != null && product.originalPricePaisa > safePrice && (
-                              <span className="text-xs text-pos-muted line-through tabular-nums whitespace-nowrap">
-                                {formatPKR(product.originalPricePaisa)}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex flex-col text-right">
-                          <span className="text-xs text-pos-muted">Margin</span>
-                          <span
-                            className={`text-xs font-bold tabular-nums ${margin > 40 ? 'text-pos-success-text' : 'text-pos-warning-text'}`}
-                          >
-                            {margin.toFixed(0)}%
-                          </span>
-                        </div>
+                      <div className="mt-auto flex items-baseline justify-between gap-2 pt-2 tabular-nums">
+                        <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                          <span className="whitespace-nowrap text-sm font-semibold text-pos-text">{formatPKR(safePrice)}</span>
+                          {product.originalPricePaisa != null && product.originalPricePaisa > safePrice && (
+                            <span className="whitespace-nowrap text-xs text-pos-muted line-through">{formatPKR(product.originalPricePaisa)}</span>
+                          )}
+                        </p>
+                        <p className={`shrink-0 text-xs ${margin > 40 ? 'text-pos-muted' : 'text-pos-warning-text'}`}>{margin.toFixed(0)}% margin</p>
                       </div>
                     </div>
                   </div>
@@ -791,59 +728,60 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
               })}
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {categoryProducts.map(rawProduct => {
-                const product = normalizeProduct(rawProduct);
-                const safePrice = Number(product.pricePaisa) || 0;
-                return (
-                  <div
-                    key={product.id}
-                    className="pos-panel p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-3 group hover:border-pos-control transition cursor-pointer"
-                  >
-                    <div className="flex flex-1 basis-full min-w-0 items-center gap-3 sm:basis-0">
-                      <div className="shrink-0 w-12 h-12 aspect-square rounded-xl overflow-hidden bg-pos-inset border border-pos-border/70 flex items-center justify-center">
-                        <img
-                          src={product.image}
-                          alt={product.name}
-                          onError={event => {
-                            if (!event.currentTarget.src.endsWith('/placeholder-dish.svg')) {
-                              event.currentTarget.src = '/placeholder-dish.svg';
-                            }
-                          }}
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="break-words [overflow-wrap:anywhere] text-sm font-bold text-pos-text"><button type="button" className="text-left" onClick={() => openEditDishModal(product)}>{product.name}</button></h3>
-                          {product.isDeal && <Badge tone="accent">Deal</Badge>}
-                        </div>
-                        <span className="text-xs text-pos-muted">{product.categoryName}</span>
-                        <div><ProductStockBadge product={product} /></div>
-                      </div>
-                    </div>
-                    <div className="flex w-full shrink-0 items-center justify-end gap-4 border-t border-pos-divider pt-2 sm:w-auto sm:border-0 sm:pt-0 sm:gap-6">
-                      <div className="text-right">
-                        <span className="block text-xs text-pos-muted">Margin</span>
-                        <span className="text-xs font-semibold tabular-nums text-pos-secondary">{safePrice > 0 ? (((safePrice - (Number(product.costPricePaisa) || 0)) / safePrice) * 100).toFixed(0) : 0}%</span>
-                      </div>
-                      <div className="flex items-baseline gap-1.5">
-                        {product.originalPricePaisa != null && product.originalPricePaisa > safePrice && (
-                          <span className="text-xs text-pos-muted line-through tabular-nums">
-                            {formatPKR(product.originalPricePaisa)}
-                          </span>
-                        )}
-                        <span className="text-sm font-bold tabular-nums text-pos-text">
-                          {formatPKR(safePrice)}
-                        </span>
-                      </div>
-                      <Button variant="ghost" size="icon" onClick={e => toggleProductMenu(e, product.id)} aria-label={`Actions for ${product.name}`} aria-haspopup="menu" aria-expanded={openMenuProductId === product.id} >
-                        <MoreVertical className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="pos-panel relative overflow-x-auto">
+              <table className="pos-table">
+                <thead>
+                  <tr>
+                    <th>Dish</th>
+                    <th className="hidden md:table-cell">Category</th>
+                    <th className="text-right!">Stock</th>
+                    <th className="text-right!">Margin</th>
+                    <th className="text-right!">Price</th>
+                    <th><span className="sr-only">Actions</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {categoryProducts.map(rawProduct => {
+                    const product = normalizeProduct(rawProduct);
+                    const safePrice = Number(product.pricePaisa) || 0;
+                    const margin = safePrice > 0 ? ((safePrice - (Number(product.costPricePaisa) || 0)) / safePrice) * 100 : 0;
+                    return (
+                      <tr key={product.id}>
+                        <td className="py-2!">
+                          <div className="flex items-center gap-3">
+                            <img
+                              src={product.image}
+                              alt=""
+                              onError={event => {
+                                if (!event.currentTarget.src.endsWith('/placeholder-dish.svg')) {
+                                  event.currentTarget.src = '/placeholder-dish.svg';
+                                }
+                              }}
+                              className="size-10 shrink-0 rounded-pos-inner bg-pos-inset object-cover"
+                            />
+                            <h3 className="min-w-0 font-medium text-pos-text [overflow-wrap:anywhere]"><button type="button" className="min-h-pos-compact cursor-pointer text-left" onClick={() => openEditDishModal(product)}>{product.name}</button></h3>
+                            <ProductStockBadge product={product} />
+                          </div>
+                        </td>
+                        <td className="hidden whitespace-nowrap text-pos-secondary md:table-cell">{product.isDeal ? 'Deal' : cleanLabel(product.categoryName)}</td>
+                        <td className="text-right text-pos-secondary">{product.stockQuantity}</td>
+                        <td className={`text-right ${margin > 40 ? 'text-pos-secondary' : 'text-pos-warning-text'}`}>{margin.toFixed(0)}%</td>
+                        <td className="whitespace-nowrap text-right">
+                          {product.originalPricePaisa != null && product.originalPricePaisa > safePrice && (
+                            <span className="mr-2 text-xs text-pos-muted line-through">{formatPKR(product.originalPricePaisa)}</span>
+                          )}
+                          <span className="font-semibold text-pos-text">{formatPKR(safePrice)}</span>
+                        </td>
+                        <td className="py-1! text-right">
+                          <Button variant="ghost" size="icon" onClick={e => toggleProductMenu(e, product.id)} aria-label={`Actions for ${product.name}`} aria-haspopup="menu" aria-expanded={openMenuProductId === product.id}>
+                            <MoreVertical className="size-4" aria-hidden="true" />
+                          </Button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
         </div>
@@ -855,7 +793,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
           onKeyDown={handleMenuKeyDown}
           role="menu" aria-label={`Actions for ${menuProduct.name}`}
           style={menuPosition}
-          className="pos-panel fixed w-48 max-w-[calc(100vw-1.5rem)] z-50 p-1"
+          className="pos-popover fixed z-50 w-48 max-w-[calc(100vw-1.5rem)] rounded-pos-control border border-pos-border bg-pos-surface p-1 shadow-pos-popover"
           onClick={e => e.stopPropagation()}
         >
           <button
@@ -867,7 +805,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 ? openEditDealModal(menuProduct)
                 : openEditDishModal(menuProduct);
             }}
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-medium text-pos-secondary hover:bg-pos-inset hover:text-pos-text transition cursor-pointer"
+            className="flex min-h-pos-compact w-full cursor-pointer items-center gap-3 rounded-pos-inner px-3 text-sm text-pos-text hover:bg-pos-raised"
           >
             <Edit2 className="w-4 h-4 text-pos-muted" />
             <span>Edit Product</span>
@@ -880,12 +818,12 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
               setSelectedStockProduct(menuProduct);
               setIsStockModalOpen(true);
             }}
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-medium text-pos-secondary hover:bg-pos-inset hover:text-pos-text transition cursor-pointer"
+            className="flex min-h-pos-compact w-full cursor-pointer items-center gap-3 rounded-pos-inner px-3 text-sm text-pos-text hover:bg-pos-raised"
           >
             <Package className="w-4 h-4 text-pos-muted" />
             <span>Adjust Stock</span>
           </button>
-          <div className="h-px bg-pos-raised my-1" />
+          <div className="my-1 h-px bg-pos-divider" />
           <button
             role="menuitem"
             onClick={e => {
@@ -897,7 +835,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 type: menuProduct.isDeal ? 'deal' : 'dish',
               });
             }}
-            className="w-full flex items-center gap-3 px-4 py-2.5 text-xs font-medium text-pos-danger-text hover:bg-pos-danger-bg transition cursor-pointer"
+            className="flex min-h-pos-compact w-full cursor-pointer items-center gap-3 rounded-pos-inner px-3 text-sm text-pos-danger-text hover:bg-pos-danger-bg"
           >
             <Trash2 className="w-4 h-4" />
             <span>Delete Product</span>
@@ -907,16 +845,16 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
       {/* DISH MODAL */}
       {isDishModalOpen && (
-        <Dialog size="3xl" label="Dish editor" busy={isSaving || isDeleting} onClose={() => setIsDishModalOpen(false)} className="pos-editor p-4">
-          {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mb-4')}>{moneyError || saveError}</p>}
-          {isSaving && <p role="status" className="text-sm text-pos-muted mb-3">Saving changes...</p>}
+        <Dialog size="3xl" label="Dish editor" busy={isSaving || isDeleting} onClose={() => setIsDishModalOpen(false)} className="pos-editor">
           <fieldset disabled={isSaving || isDeleting} className="contents">
-            <DialogHeader title={editingProduct ? 'Edit Dish' : 'Add New Dish'} onClose={() => setIsDishModalOpen(false)} closeLabel="Close dish editor" className="mb-3" />
+            <DialogHeader title={editingProduct ? 'Edit Dish' : 'Add New Dish'} onClose={() => setIsDishModalOpen(false)} closeLabel="Close dish editor" />
+            {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mx-5 mt-4 shrink-0')}>{moneyError || saveError}</p>}
+            {isSaving && <p role="status" className="mx-5 mt-4 text-sm text-pos-muted">Saving changes…</p>}
             <form onSubmit={handleSaveDish} className="min-h-0 flex flex-col overflow-hidden">
-              <div className="min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-4 pr-1">
+              <div className={`${dialogBody} grid grid-cols-1 gap-6 sm:grid-cols-2`}>
                 <div className="space-y-5">
-                  <div className="group">
-                    <label htmlFor="manage-field-2" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                  <div>
+                    <label htmlFor="manage-field-2" className="pos-label">
                       Dish Name
                     </label>
                     <Input id="manage-field-2"
@@ -927,8 +865,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                       required
                     />
                   </div>
-                  <div className="group">
-                    <label htmlFor="manage-field-3" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                  <div>
+                    <label htmlFor="manage-field-3" className="pos-label">
                       Category
                     </label>
                     <Select id="manage-field-3"
@@ -938,14 +876,14 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     >
                       {categories.map(c => (
                         <option key={c.id} value={c.id}>
-                          {c.name}
+                          {cleanLabel(c.name)}
                         </option>
                       ))}
                     </Select>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="group">
-                      <label htmlFor="manage-field-4" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-4" className="pos-label">
                         Selling Price (PKR)
                       </label>
                       <Input id="manage-field-4"
@@ -956,8 +894,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         required
                       />
                     </div>
-                    <div className="group">
-                      <label htmlFor="manage-field-orig-price" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-orig-price" className="pos-label">
                         Original Price (PKR)
                       </label>
                       <Input id="manage-field-orig-price"
@@ -970,8 +908,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="group">
-                      <label htmlFor="manage-field-5" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-5" className="pos-label">
                         Cost Price (PKR)
                       </label>
                       <Input id="manage-field-5"
@@ -981,8 +919,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         className="w-full tabular-nums"
                       />
                     </div>
-                    <div className="group">
-                      <label htmlFor="manage-field-6" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-6" className="pos-label">
                         {editingProduct ? 'Stock when opened' : 'Opening stock'}
                       </label>
                       <Input id="manage-field-6"
@@ -997,8 +935,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </div>
                   </div>
                   <ImageUploadField id="manage-field-7" label="Dish Image" value={formImage} onChange={setFormImage} />
-                  <div className="group">
-                    <label htmlFor="manage-field-8" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                  <div>
+                    <label htmlFor="manage-field-8" className="pos-label">
                       Description
                     </label>
                     <Textarea id="manage-field-8"
@@ -1011,20 +949,15 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 </div>
 
                 <div className="flex flex-col gap-6">
-                  <div className="p-5 bg-pos-success-bg rounded-md border border-pos-success-border flex flex-col items-center justify-center text-center space-y-2">
-                    <div className="flex items-center gap-2 text-pos-success-text">
-                      <TrendingUp className="w-5 h-5" />
-                      <span className="text-sm font-bold">Estimated Profit</span>
-                    </div>
-                    <div className="text-3xl font-bold text-pos-success-text">
+                  <div className="rounded-pos-control bg-pos-inset px-4 py-3">
+                    <p className="text-xs text-pos-muted">Estimated profit per dish</p>
+                    <p className="mt-0.5 text-xl font-semibold tabular-nums text-pos-text">
                       {previewProfit === null ? 'Enter valid prices' : formatPKR(previewProfit)}
-                    </div>
+                    </p>
                   </div>
 
                   <div className="space-y-3">
-                    <label className="text-xs font-bold text-pos-secondary uppercase tracking-wider block">
-                      Variations &amp; Add-ons
-                    </label>
+                    <h4 className="text-sm font-medium text-pos-text">Variations and add-ons</h4>
                     {formGroups.length === 0 && (
                       <p className="text-xs text-pos-muted">Add a group such as "Size" or "Extras", then add its options (e.g. Large +100).</p>
                     )}
@@ -1033,28 +966,28 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                       const updateGroup = (patch: Partial<Omit<VariationGroup, 'options'>>) => setFormGroups(prev => prev.map(g => g.id === group.id ? { ...g, ...patch } : g));
                       const updateOption = (id: string, patch: Partial<DynamicVariationOption>) => setFormVariations(prev => prev.map(o => o.id === id ? { ...o, ...patch } : o));
                       return (
-                        <div key={group.id} className="rounded-md border border-pos-border p-3 space-y-3">
+                        <div key={group.id} className="rounded-pos-control border border-pos-border p-3 space-y-3">
                           <div className="flex items-center gap-2">
-                            <Input size="compact" aria-label={`Group ${index + 1} name`} placeholder="Group name (e.g., Size, Extras)" value={group.name} onChange={e => updateGroup({ name: e.target.value })} className="min-w-0 flex-1" />
-                            <Button variant="ghost-destructive" size="icon-compact" type="button" aria-label={`Remove group ${group.name || index + 1}`}
+                            <Input aria-label={`Group ${index + 1} name`} placeholder="Group name (e.g., Size, Extras)" value={group.name} onChange={e => updateGroup({ name: e.target.value })} className="min-w-0 flex-1" />
+                            <Button variant="ghost-destructive" size="icon" type="button" aria-label={`Remove group ${group.name || index + 1}`}
                               onClick={() => { setFormGroups(prev => prev.filter(g => g.id !== group.id)); setFormVariations(prev => prev.filter(v => v.groupId !== group.id)); }}>
                               <Trash2 className="w-4 h-4" />
                             </Button>
                           </div>
                           <div className="flex flex-wrap gap-x-4 gap-y-1">
-                            <label className="flex gap-2 text-xs"><input type="checkbox" checked={group.required} onChange={e => updateGroup({ required: e.target.checked })} />Required choice</label>
-                            <label className="flex gap-2 text-xs"><input type="checkbox" checked={group.multiSelect} onChange={e => updateGroup({ multiSelect: e.target.checked })} />Allow multiple choices</label>
+                            <label className="flex min-h-pos-touch cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-pos-action" checked={group.required} onChange={e => updateGroup({ required: e.target.checked })} />Required choice</label>
+                            <label className="flex min-h-pos-touch cursor-pointer items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-pos-action" checked={group.multiSelect} onChange={e => updateGroup({ multiSelect: e.target.checked })} />Allow multiple choices</label>
                           </div>
                           <div className="space-y-2">
                             {groupOptions.map(v => (
                               <div key={v.id} className="flex items-center gap-2">
-                                <Input size="compact" type="text" aria-label="Option name" placeholder="Option name (e.g., Extra Cheese)" value={v.name} onChange={e => updateOption(v.id, { name: e.target.value })} className="min-w-0 flex-1" />
-                                <Input size="compact" type="number" aria-label="Extra price" placeholder="+Price" value={rupeeText(v.priceDeltaPaisa)}
+                                <Input type="text" aria-label="Option name" placeholder="Option name (e.g., Extra Cheese)" value={v.name} onChange={e => updateOption(v.id, { name: e.target.value })} className="min-w-0 flex-1" />
+                                <Input type="number" aria-label="Extra price" placeholder="+Price" value={rupeeText(v.priceDeltaPaisa)}
                                   onChange={e => {
                                     try { updateOption(v.id, { priceDeltaPaisa: parseRupees(e.target.value || '0', true) }); setMoneyError(''); }
                                     catch (error) { setMoneyError((error as Error).message); }
                                   }} className="w-24 tabular-nums" />
-                                <Button variant="ghost-destructive" size="icon-compact" type="button" aria-label={`Remove option ${v.name || ''}`}
+                                <Button variant="ghost-destructive" size="icon" type="button" aria-label={`Remove option ${v.name || ''}`}
                                   onClick={() => setFormVariations(prev => prev.filter(o => o.id !== v.id))}>
                                   <X className="w-4 h-4" />
                                 </Button>
@@ -1068,15 +1001,15 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         </div>
                       );
                     })}
-                    <Button variant="secondary" size="compact" type="button" className="w-full"
+                    <Button variant="secondary" type="button" className="w-full"
                       onClick={() => setFormGroups(prev => [...prev, { id: `group-${Date.now()}`, name: '', required: false, multiSelect: false }])}>
                       <Plus className="w-4 h-4" /> Add variation group
                     </Button>
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 bg-pos-surface pt-3 mt-3 pos-editor-actions flex items-center justify-end gap-3 border-t border-pos-divider">
-                <Button variant="ghost"
+              <div className={dialogFooter}>
+                <Button variant="outline"
                   type="button"
                   onClick={() => setIsDishModalOpen(false)}
                 >
@@ -1095,16 +1028,16 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
       {/* DEAL MODAL */}
       {isDealModalOpen && (
-        <Dialog size="3xl" label="Deal editor" busy={isSaving || isDeleting} onClose={() => setIsDealModalOpen(false)} className="pos-editor p-4">
-          {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mb-4')}>{moneyError || saveError}</p>}
-          {isSaving && <p role="status" className="text-sm text-pos-muted mb-3">Saving changes...</p>}
+        <Dialog size="3xl" label="Deal editor" busy={isSaving || isDeleting} onClose={() => setIsDealModalOpen(false)} className="pos-editor">
           <fieldset disabled={isSaving || isDeleting} className="contents">
-            <DialogHeader title={editingDeal ? 'Edit Deal' : 'Create New Deal'} onClose={() => setIsDealModalOpen(false)} closeLabel="Close deal editor" className="mb-3" />
+            <DialogHeader title={editingDeal ? 'Edit Deal' : 'Create New Deal'} onClose={() => setIsDealModalOpen(false)} closeLabel="Close deal editor" />
+            {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mx-5 mt-4 shrink-0')}>{moneyError || saveError}</p>}
+            {isSaving && <p role="status" className="mx-5 mt-4 text-sm text-pos-muted">Saving changes…</p>}
             <form onSubmit={handleSaveDeal} className="min-h-0 flex flex-col overflow-hidden">
-              <div className="min-h-0 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-5 pr-1">
+              <div className={`${dialogBody} grid grid-cols-1 gap-6 sm:grid-cols-2`}>
                 <div className="space-y-4">
-                  <div className="group">
-                    <label htmlFor="manage-field-9" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                  <div>
+                    <label htmlFor="manage-field-9" className="pos-label">
                       Deal Title
                     </label>
                     <Input id="manage-field-9"
@@ -1116,8 +1049,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="group">
-                      <label htmlFor="manage-field-10" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-10" className="pos-label">
                         Deal Price (PKR)
                       </label>
                       <Input id="manage-field-10"
@@ -1128,8 +1061,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         required
                       />
                     </div>
-                    <div className="group">
-                      <label htmlFor="manage-field-deal-orig" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-deal-orig" className="pos-label">
                         Original Price (PKR)
                       </label>
                       <Input id="manage-field-deal-orig"
@@ -1142,8 +1075,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-3">
-                    <div className="group">
-                      <label htmlFor="manage-field-11" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-11" className="pos-label">
                         Estimated Cost
                       </label>
                       <Input id="manage-field-11"
@@ -1153,8 +1086,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         className="w-full tabular-nums"
                       />
                     </div>
-                    <div className="group">
-                      <label htmlFor="manage-field-12" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                    <div>
+                      <label htmlFor="manage-field-12" className="pos-label">
                         {editingDeal ? 'Stock when opened' : 'Opening stock'}
                       </label>
                       <Input id="manage-field-12"
@@ -1169,8 +1102,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </div>
                   </div>
                   <ImageUploadField id="manage-field-13" label="Deal Image" value={dealImage} onChange={setDealImage} />
-                  <div className="group">
-                    <label htmlFor="manage-field-14" className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+                  <div>
+                    <label htmlFor="manage-field-14" className="pos-label">
                       Description
                     </label>
                     <Textarea id="manage-field-14"
@@ -1184,7 +1117,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
                 <div className="flex flex-col min-h-0">
                   <div className="flex items-center justify-between mb-1.5">
-                    <label htmlFor="manage-field-15" className="text-xs font-bold text-pos-secondary uppercase tracking-wider">
+                    <label htmlFor="manage-field-15" className="pos-label">
                       Bundled Items
                     </label>
                     <span className="text-xs font-medium text-pos-muted tabular-nums">
@@ -1192,10 +1125,10 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex-1 min-h-0 flex flex-col rounded-md border border-pos-border bg-pos-inset p-3 gap-3">
+                  <div className="flex-1 min-h-0 flex flex-col rounded-pos-control border border-pos-border bg-pos-inset p-3 gap-3">
                     <div className="space-y-2 shrink-0">
                       <div className="flex items-center gap-2">
-                        <Select size="compact" id="manage-field-15"
+                        <Select id="manage-field-15"
                           value={selectedProductToAdd}
                           onChange={e => setSelectedProductToAdd(e.target.value)}
                           className="flex-1 min-w-0"
@@ -1209,7 +1142,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                               </option>
                             ))}
                         </Select>
-                        <Button variant="secondary" size="compact"
+                        <Button variant="secondary"
                           type="button"
                           onClick={handleAddProductToDeal}
                         >
@@ -1218,14 +1151,14 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <Input size="compact"
+                        <Input
                           type="text"
                           placeholder="Or Custom Item (e.g. 1.5L Cold Drink)"
                           value={customItemInput}
                           onChange={e => setCustomItemInput(e.target.value)}
                           className="flex-1 min-w-0"
                         />
-                        <Button variant="secondary" size="compact"
+                        <Button variant="secondary"
                           type="button"
                           onClick={handleAddCustomItemToDeal}
                         >
@@ -1238,7 +1171,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                       {dealBundledItems.map((item, idx) => (
                         <div
                           key={idx}
-                          className="flex items-center justify-between gap-2 bg-pos-surface p-2.5 rounded-md border border-pos-control text-xs"
+                          className="flex items-center justify-between gap-2 rounded-pos-inner bg-pos-surface py-1 pl-3 pr-1 text-sm"
                         >
                           <span className="font-medium text-pos-text truncate min-w-0 flex-1">
                             {item.productName}
@@ -1252,7 +1185,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                               onDecrement={() => handleUpdateDealItemQty(idx, -1)}
                               onIncrement={() => handleUpdateDealItemQty(idx, 1)}
                             />
-                            <Button variant="ghost-destructive" size="icon-compact"
+                            <Button variant="ghost-destructive" size="icon"
                               type="button"
                               aria-label={`Remove ${item.productName} from deal`}
                               onClick={() => handleRemoveDealItem(idx)}
@@ -1263,7 +1196,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         </div>
                       ))}
                       {dealBundledItems.length === 0 && (
-                        <p className="text-xs text-pos-muted text-center py-6 bg-pos-surface rounded-md border border-dashed border-pos-control">
+                        <p className="py-6 text-center text-sm text-pos-muted">
                           No items added to deal yet.
                         </p>
                       )}
@@ -1271,8 +1204,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 bg-pos-surface pt-3 mt-3 pos-editor-actions flex items-center justify-end gap-3 border-t border-pos-divider">
-                <Button variant="ghost"
+              <div className={dialogFooter}>
+                <Button variant="outline"
                   type="button"
                   onClick={() => setIsDealModalOpen(false)}
                 >
@@ -1291,15 +1224,15 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
       {/* CATEGORY MODAL */}
       {isCategoryModalOpen && (
-        <Dialog size="sm" label="Category editor" busy={isSaving || isDeleting} onClose={() => setIsCategoryModalOpen(false)} className="p-4">
-          {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mb-4')}>{moneyError || saveError}</p>}
-          {isSaving && <p role="status" className="text-sm text-pos-muted mb-3">Saving changes...</p>}
+        <Dialog size="sm" label="Category editor" busy={isSaving || isDeleting} onClose={() => setIsCategoryModalOpen(false)}>
           <fieldset disabled={isSaving || isDeleting} className="contents">
-            <DialogHeader title={editingCategory ? 'Edit Category' : 'New Category'} onClose={() => setIsCategoryModalOpen(false)} closeLabel="Close category editor" className="mb-3" />
+            <DialogHeader title={editingCategory ? 'Edit Category' : 'New Category'} onClose={() => setIsCategoryModalOpen(false)} closeLabel="Close category editor" />
+            {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mx-5 mt-4 shrink-0')}>{moneyError || saveError}</p>}
+            {isSaving && <p role="status" className="mx-5 mt-4 text-sm text-pos-muted">Saving changes…</p>}
             <form onSubmit={handleSaveCategorySubmit} className="min-h-0 flex flex-col overflow-hidden">
-              <div className="min-h-0 overflow-y-auto space-y-4 pr-1">
+              <div className={`${dialogBody} space-y-4`}>
                 <div>
-                  <label htmlFor="category-name-input" className="text-xs font-bold text-pos-secondary block mb-1 uppercase tracking-wider">
+                  <label htmlFor="category-name-input" className="pos-label">
                     Category Name
                   </label>
                   <Input id="category-name-input"
@@ -1318,7 +1251,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                   onChange={v => setCatIconInput(v || '🍽️')}
                 />
                 <div>
-                  <label htmlFor="category-icon-input" className="text-xs font-bold text-pos-secondary block mb-1 uppercase tracking-wider">
+                  <label htmlFor="category-icon-input" className="pos-label">
                     {isEmbeddedImage(catIconInput) ? 'Or use an emoji instead' : 'Icon Emoji'}
                   </label>
                   <Input id="category-icon-input"
@@ -1335,9 +1268,10 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                         type="button"
                         onClick={() => setCatIconInput(emoji)}
                         aria-label={`Use ${label} emoji`}
-                        className={`h-10 rounded-md border text-lg transition hover:border-pos-accent hover:bg-pos-selected focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pos-accent ${catIconInput === emoji
+                        aria-pressed={catIconInput === emoji}
+                        className={`h-pos-touch cursor-pointer rounded-pos-control border text-lg transition-colors duration-[var(--pos-transition-fast)] hover:bg-pos-raised ${catIconInput === emoji
                           ? 'border-pos-accent bg-pos-selected'
-                          : 'border-pos-border bg-pos-surface'
+                          : 'border-pos-border'
                           }`}
                       >
                         {emoji}
@@ -1346,8 +1280,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                   </div>
                 </div>
               </div>
-              <div className="shrink-0 flex items-center justify-end gap-2 pt-3 mt-3 border-t border-pos-divider">
-                <Button variant="ghost"
+              <div className={dialogFooter}>
+                <Button variant="outline"
                   type="button"
                   onClick={() => setIsCategoryModalOpen(false)}
                 >
@@ -1366,36 +1300,32 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
       {/* STOCK ADJUSTMENT MODAL */}
       {isStockModalOpen && selectedStockProduct && (
-        <Dialog size="sm" label="Adjust stock" busy={isSaving || isDeleting} onClose={() => setIsStockModalOpen(false)} className="p-4">
-          {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mb-4')}>{moneyError || saveError}</p>}
-          {isSaving && <p role="status" className="text-sm text-pos-muted mb-3">Saving changes...</p>}
+        <Dialog size="sm" label="Adjust stock" busy={isSaving || isDeleting} onClose={() => setIsStockModalOpen(false)}>
           <fieldset disabled={isSaving || isDeleting} className="contents">
-            <DialogHeader title="Adjust Stock" onClose={() => setIsStockModalOpen(false)} closeLabel="Close stock adjustment" className="mb-4" />
-            <p className="text-xs text-pos-muted mb-4">
-              Adjust inventory quantity for{' '}
-              <span className="font-bold text-pos-text">{selectedStockProduct.name}</span>.
-            </p>
+            <DialogHeader title="Adjust Stock" description={selectedStockProduct.name} onClose={() => setIsStockModalOpen(false)} closeLabel="Close stock adjustment" />
+            {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mx-5 mt-4 shrink-0')}>{moneyError || saveError}</p>}
+            {isSaving && <p role="status" className="mx-5 mt-4 text-sm text-pos-muted">Saving changes…</p>}
             <form onSubmit={handleStockAdjustSubmit} className="min-h-0 flex flex-col overflow-hidden">
-              <div className="min-h-0 overflow-y-auto space-y-4 pr-1">
+              <div className={`${dialogBody} space-y-4`}>
                 <div>
-                  <label htmlFor="manage-field-18" className="text-xs font-bold text-pos-secondary block mb-1 uppercase tracking-wider">
+                  <label htmlFor="manage-field-18" className="pos-label">
                     Type
                   </label>
-                  <Select size="compact" id="manage-field-18"
+                  <Select id="manage-field-18"
                     value={stockType}
                     onChange={e => setStockType(e.target.value as any)}
                     className="w-full"
                   >
-                    <option value="restock">Restock (+ Stock)</option>
-                    <option value="adjustment">Manual Adjustment (+ Stock)</option>
-                    <option value="waste">Waste / Loss (- Stock)</option>
+                    <option value="restock">Restock (adds stock)</option>
+                    <option value="adjustment">Manual adjustment (adds stock)</option>
+                    <option value="waste">Waste or loss (removes stock)</option>
                   </Select>
                 </div>
                 <div>
-                  <label htmlFor="manage-field-19" className="text-xs font-bold text-pos-secondary block mb-1 uppercase tracking-wider">
+                  <label htmlFor="manage-field-19" className="pos-label">
                     Quantity
                   </label>
-                  <Input size="compact" id="manage-field-19"
+                  <Input id="manage-field-19"
                     type="number"
                     value={stockChangeQty}
                     onChange={e => setStockChangeQty(e.target.value)}
@@ -1404,10 +1334,10 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                   />
                 </div>
                 <div>
-                  <label htmlFor="manage-field-20" className="text-xs font-bold text-pos-secondary block mb-1 uppercase tracking-wider">
+                  <label htmlFor="manage-field-20" className="pos-label">
                     Reason
                   </label>
-                  <Input size="compact" id="manage-field-20"
+                  <Input id="manage-field-20"
                     type="text"
                     value={stockReason}
                     onChange={e => setStockReason(e.target.value)}
@@ -1416,8 +1346,8 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                   />
                 </div>
               </div>
-              <div className="shrink-0 flex items-center justify-end gap-2 pt-3 mt-3 border-t border-pos-divider">
-                <Button variant="ghost"
+              <div className={dialogFooter}>
+                <Button variant="outline"
                   type="button"
                   onClick={() => setIsStockModalOpen(false)}
                 >
@@ -1436,35 +1366,10 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
 
       {/* DELETE CONFIRMATION DIALOG */}
       {deleteConfirmTarget && (
-        <Dialog size="sm" label="Confirm deletion" busy={isSaving || isDeleting} onClose={() => setDeleteConfirmTarget(null)} className="p-6 max-h-[90dvh]! overflow-y-auto! text-center">
-          {(moneyError || saveError) && <p role="alert" tabIndex={-1} className={alertClasses('danger', 'mb-4')}>{moneyError || saveError}</p>}
-          {isSaving && <p role="status" className="text-sm text-pos-muted mb-3">Saving changes...</p>}
-          <fieldset disabled={isSaving || isDeleting} className="min-w-0">
-            <div className="w-12 h-12 rounded-md bg-pos-danger-bg text-pos-danger-text flex items-center justify-center mx-auto mb-4">
-              <AlertTriangle className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-pos-text mb-2">Are you sure?</h3>
-            <p className="text-xs text-pos-muted mb-6">
-              You are about to delete{' '}
-              <span className="font-bold text-pos-text">"{deleteConfirmTarget.name}"</span>.
-              {deleteConfirmTarget.type === 'category' && ' All dishes and deals in this category will be deleted too.'} This action cannot be undone.
-            </p>
-            <div className="flex items-center justify-center gap-3">
-              <Button variant="ghost"
-                onClick={() => setDeleteConfirmTarget(null)}
-                disabled={isDeleting}
-              >
-                Cancel
-              </Button>
-              <Button variant="destructive"
-                onClick={handleExecuteDelete}
-                disabled={isDeleting}
-              >
-                {isDeleting ? 'Deleting...' : 'Yes, Delete'}
-              </Button>
-            </div>
-          </fieldset>
-        </Dialog>
+        <ConfirmDialog title={`Delete ${deleteConfirmTarget.name}?`} confirmLabel={isDeleting ? 'Deleting…' : 'Yes, Delete'} busy={isSaving || isDeleting}
+          error={moneyError || saveError || undefined} onClose={() => setDeleteConfirmTarget(null)} onConfirm={handleExecuteDelete}>
+          {deleteConfirmTarget.type === 'category' && 'All dishes and deals in this category will be deleted too. '}This cannot be undone.
+        </ConfirmDialog>
       )}
     </div>
   );

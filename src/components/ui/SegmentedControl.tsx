@@ -7,7 +7,7 @@ export type SegmentedOption<T extends string> = {
 };
 
 const sizes = {
-  compact: 'min-h-[calc(var(--pos-size-compact)-0.25rem)] px-3 text-xs',
+  compact: 'min-h-[calc(var(--pos-size-compact)-0.25rem)] px-3 text-sm',
   default: 'min-h-[calc(var(--pos-size-touch)-0.25rem)] px-3 text-sm',
 } as const;
 
@@ -32,17 +32,17 @@ export function SegmentedControl<T extends string>({
 }) {
   return (
     <div role="group" aria-label={label}
-      className={`${fill ? 'flex' : 'inline-flex'} ${wrap ? 'flex-wrap' : ''} max-w-full gap-0.5 rounded-pos-panel border border-pos-border bg-pos-inset p-0.5 ${className}`.trim()}>
+      className={`${fill ? 'flex' : 'inline-flex'} ${wrap ? 'flex-wrap' : ''} max-w-full gap-0.5 rounded-pos-control bg-pos-track p-0.5 ring-1 ring-inset ring-pos-border ${className}`.trim()}>
       {options.map(({ value: optionValue, label: optionLabel, icon: Icon }) => {
         const selected = optionValue === value;
         return (
           <button key={optionValue} type="button" disabled={disabled} aria-pressed={selected} onClick={() => onChange(optionValue)}
-            className={`${sizes[size]} ${fill ? 'flex-1' : ''} inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-pos-control border font-semibold `
+            className={`${sizes[size]} ${fill ? 'flex-1' : ''} inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-pos-inner font-medium `
               + 'cursor-pointer transition-colors duration-[var(--pos-transition-fast)] disabled:cursor-not-allowed disabled:opacity-50 '
               + (selected
-                ? 'border-pos-accent/50 bg-pos-selected text-pos-text'
-                : 'border-transparent text-pos-muted hover:bg-pos-raised hover:text-pos-text')}>
-            {Icon && <Icon className={`size-3.5 ${selected ? 'text-pos-accent' : ''}`} aria-hidden="true" />}
+                ? 'bg-pos-thumb text-pos-text shadow-pos-thumb'
+                : 'text-pos-secondary hover:text-pos-text')}>
+            {Icon && <Icon className={`size-4 ${selected ? 'text-pos-accent' : ''}`} aria-hidden="true" />}
             {optionLabel}
           </button>
         );

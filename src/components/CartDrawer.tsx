@@ -1,16 +1,23 @@
 import React from 'react';
-import { Trash2, Printer, Power, X, Banknote, CreditCard, ScanLine, ShoppingBag, Pencil } from 'lucide-react';
-import { Dialog } from './ui/Dialog';
+import { Trash2, Printer, X, Banknote, CreditCard, ScanLine } from 'lucide-react';
+import { ConfirmDialog, Dialog } from './ui/Dialog';
 import { CashKeypad } from './CashKeypad';
 import { CartItem, PaymentMethod } from '../types/pos';
 import { formatPKR } from '../utils/formatCurrency';
 import { computeTotals, parseRupees, rupeeText } from '../shared/money';
-import { Badge } from './ui/Badge';
 import { QuantityStepper } from './ui/QuantityStepper';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { alertClasses } from './ui/Alert';
+
+/** Amounts a customer is likely to hand over: the next round notes above the total. */
+function quickCashAmounts(totalPaisa: number): number[] {
+  const above = (step: number) => Math.ceil(totalPaisa / 100 / step) * step;
+  const amounts = [...new Set([above(100), above(500), above(1000), above(1000) + 1000, above(5000)])]
+    .filter(amount => amount * 100 > totalPaisa).sort((a, b) => a - b);
+  return amounts.length > 4 ? amounts.filter(amount => amount !== above(1000) + 1000).slice(0, 4) : amounts;
+}
 
 interface CartDrawerProps {
   error?: string;
@@ -68,6 +75,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setTenderText(rupeeText(totalPayable)); setInvalidTender(false);
   }, [totalPayable]);
 
+  // Keep the line that was just added or changed in view on long orders.
+  const linesRef = React.useRef<HTMLDivElement>(null);
+  const previousQuantities = React.useRef(new Map<string, number>());
+  React.useEffect(() => {
+    const changed = [...cart].reverse().find(item => previousQuantities.current.get(item.cartItemId) !== item.quantity);
+    if (changed) Array.from(linesRef.current?.children || []).find(line => (line as HTMLElement).dataset.lineId === changed.cartItemId)?.scrollIntoView?.({ block: 'nearest' });
+    previousQuantities.current = new Map(cart.map(item => [item.cartItemId, item.quantity]));
+  }, [cart]);
+
   const changeDuePaisa = Math.max(0, cashTenderedPaisa - totalPayable);
   const cashPaymentValid = paymentMethod !== 'cash' || (!invalidTender && cashTenderedPaisa >= totalPayable);
   const paymentMethods = [
@@ -78,23 +94,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
   const drawerContent = (
     <div className="w-full min-h-0 h-full bg-pos-surface flex flex-col justify-between select-none border-l border-pos-border font-sans">
-      {/* STICKY HEADER */}
-      <div className="shrink-0 px-3 py-2 bg-pos-chrome border-b border-pos-divider flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-pos-text tracking-tight">
-                {orderNumber ? `Order ${orderNumber}` : 'New order'}
-              </h2>
-              <Badge tone="accent">
-                {totalCount} {totalCount === 1 ? 'Item' : 'Items'}
-              </Badge>
-            </div>
-            <p className="text-xs text-pos-muted font-medium">
-              Takeaway Ticket
-            </p>
-          </div>
-        </div>
+      <div className="flex shrink-0 items-center justify-between border-b border-pos-divider bg-pos-chrome py-2.5 pl-4 pr-2">
+        <h2 className="text-base font-semibold text-pos-text">
+          {orderNumber ? `Order ${orderNumber}` : 'New order'}
+          {totalCount > 0 && <span className="ml-2 text-sm font-normal text-pos-muted">{totalCount} {totalCount === 1 ? 'item' : 'items'}</span>}
+        </h2>
 
         <div className="flex items-center gap-1">
           <Button variant="ghost-destructive" size="icon"
@@ -120,22 +124,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       </div>
 
       {/* SCROLLABLE RECEIPT ITEMS */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-1">
+      <div className="min-h-0 flex-1 overflow-y-auto pl-4 pr-2 py-1">
         {error && isMobileOpen && <p role="alert" className="text-sm text-pos-danger-text mb-3">{error}</p>}
 
         {cart.length === 0 ? (
-          <div className="h-full min-h-[160px] flex flex-col items-center justify-center text-center px-4 py-8">
-            <div className="w-pos-touch h-pos-touch rounded-full bg-pos-inset border border-pos-border flex items-center justify-center text-pos-muted mb-2.5">
-              <ShoppingBag className="w-5 h-5" />
-            </div>
-            <p className="text-xs font-semibold text-pos-secondary">Cart is empty</p>
-            <p className="text-xs text-pos-muted mt-0.5">Tap any dish on the menu to add it here</p>
+          <div className="flex h-full min-h-40 flex-col items-center justify-center px-6 text-center">
+            <p className="text-sm font-medium text-pos-secondary">Cart is empty</p>
+            <p className="mt-1 text-sm text-pos-muted">Tap a dish to add it here.</p>
           </div>
         ) : (
-          <div className="divide-y divide-pos-divider">
+          <div ref={linesRef} className="divide-y divide-pos-divider">
             {cart.map(item => (
               <div
                 key={item.cartItemId}
+                data-line-id={item.cartItemId}
                 className="py-2"
               >
                 <div className="flex items-center gap-2">
@@ -143,14 +145,14 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {onEditItem ? (
                       <button type="button" disabled={isProcessing} onClick={() => onEditItem(item)}
                         aria-label={`Edit ${item.product.name}`}
-                        className="min-h-pos-touch w-full text-left text-sm font-bold text-pos-text break-words leading-snug disabled:opacity-40">
-                        {item.product.name} <Pencil aria-hidden="true" className="inline w-3 h-3 text-pos-muted" />
-                        <span className="block text-xs tabular-nums text-pos-secondary">{formatPKR(item.totalPricePaisa)}</span>
+                        className="min-h-pos-touch w-full cursor-pointer text-left text-sm font-medium text-pos-text break-words leading-snug disabled:opacity-40">
+                        {item.product.name}
+                        <span className="mt-0.5 block text-xs font-normal tabular-nums text-pos-muted">{formatPKR(item.totalPricePaisa)}</span>
                       </button>
                     ) : (
-                      <div className="text-sm font-bold text-pos-text break-words">
+                      <div className="text-sm font-medium text-pos-text break-words">
                         {item.product.name}
-                        <span className="block text-xs tabular-nums text-pos-secondary">{formatPKR(item.totalPricePaisa)}</span>
+                        <span className="mt-0.5 block text-xs font-normal tabular-nums text-pos-muted">{formatPKR(item.totalPricePaisa)}</span>
                       </div>
                     )}
                   </div>
@@ -170,9 +172,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </Button>
                   </div>
                 </div>
-                {item.product.isDeal && <Badge tone="accent" className="mt-0.5">Combo deal</Badge>}
-                {item.selectedVariations.length > 0 && <p className="text-xs text-pos-secondary break-words mt-1">{item.selectedVariations.map(v => v.optionName).join(', ')}</p>}
-                {item.notes && <p className="text-xs text-pos-secondary break-words mt-1">Note: {item.notes}</p>}
+                {item.selectedVariations.length > 0 && <p className="text-xs text-pos-muted break-words">{item.selectedVariations.map(v => v.optionName).join(', ')}</p>}
+                {item.notes && <p className="text-xs text-pos-muted break-words">Note: {item.notes}</p>}
               </div>
             ))}
           </div>
@@ -185,36 +186,30 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         )}
       </div>
 
-      {/* UNIFIED BOTTOM CHECKOUT DOCK */}
-      <div className="shrink-0 p-2 bg-pos-chrome border-t border-pos-border space-y-1.5">
-        {/* Payment Summary */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-pos-muted">Subtotal</span>
-            <span className="font-semibold tabular-nums text-pos-secondary">{formatPKR(subtotalPaisa)}</span>
+      {/* Checkout */}
+      <div className="shrink-0 space-y-2.5 border-t border-pos-border bg-pos-chrome p-3">
+        <dl className="space-y-1 px-1">
+          <div className="flex items-center justify-between text-xs text-pos-muted">
+            <dt>Subtotal</dt>
+            <dd className="tabular-nums">{formatPKR(subtotalPaisa)}</dd>
           </div>
-
           {taxBp > 0 && (
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-pos-muted">Tax {taxInclusive ? 'included' : ''} ({taxBp / 100}%)</span>
-              <span className="font-semibold tabular-nums text-pos-secondary">{formatPKR(taxPaisa)}</span>
+            <div className="flex items-center justify-between text-xs text-pos-muted">
+              <dt>Tax {taxInclusive ? 'included' : ''} ({taxBp / 100}%)</dt>
+              <dd className="tabular-nums">{formatPKR(taxPaisa)}</dd>
             </div>
           )}
-
-          <div className="pt-1 border-t border-pos-divider flex items-baseline justify-between">
-            <span className="text-sm font-bold text-pos-text">Total Payable</span>
-            <span className="text-lg font-bold tabular-nums text-pos-accent tracking-tight">{formatPKR(totalPayable)}</span>
+          <div className="flex items-baseline justify-between text-pos-text">
+            <dt className="text-sm font-medium">Total</dt>
+            <dd className="text-2xl font-semibold tabular-nums">{formatPKR(totalPayable)}</dd>
           </div>
-        </div>
+        </dl>
 
-        {/* Cash Tendered & Change Due (compact 2-column row when cart has items) */}
         {cart.length > 0 && paymentMethod === 'cash' && (
-          <div className="space-y-1">
-            <div className="grid grid-cols-2 gap-2.5 items-center">
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-pos-muted mb-1" htmlFor="cash-tendered">
-                  Cash Tendered
-                </label>
+                <label className="pos-label mb-1!" htmlFor="cash-tendered">Cash Tendered</label>
                 <Input
                   disabled={isProcessing}
                   id="cash-tendered"
@@ -228,35 +223,36 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     try { setCashTendered(parseRupees(event.target.value)); setInvalidTender(false); }
                     catch { setInvalidTender(true); }
                   }}
-                  className="w-full font-bold tabular-nums"
+                  className="w-full font-semibold tabular-nums"
                 />
               </div>
               <div>
-                <span className="block text-xs font-bold uppercase tracking-wider text-pos-muted mb-1">
-                  Change Due
-                </span>
-                <div className="h-pos-touch flex items-center justify-between rounded-pos-control border border-pos-border bg-pos-inset px-3 text-sm font-bold tabular-nums text-pos-accent">
-                  <span>{formatPKR(changeDuePaisa)}</span>
-                </div>
+                <span className="pos-label mb-1!">Change Due</span>
+                <p className={`flex h-pos-touch items-center rounded-pos-control px-3 text-base font-semibold tabular-nums transition-colors duration-[var(--pos-transition-fast)] ${changeDuePaisa > 0 ? 'bg-pos-success-bg text-pos-success-text' : 'bg-pos-inset text-pos-secondary'}`}>
+                  {formatPKR(changeDuePaisa)}
+                </p>
               </div>
             </div>
-            <div className="grid grid-cols-5 gap-1" aria-label="Quick cash amounts">
-              {[null, 500, 1000, 2000, 5000].map(amount => (
-                <Button key={amount ?? 'exact'} variant="outline" disabled={isProcessing || (amount !== null && amount * 100 < totalPayable)}
-                  onClick={() => { const paisa = amount === null ? totalPayable : amount * 100; setCashTendered(paisa); setTenderText(rupeeText(paisa)); setInvalidTender(false); }}
-                  className="px-0! tabular-nums">
+            <div className="flex gap-1" role="group" aria-label="Quick cash amounts">
+              {[null, ...quickCashAmounts(totalPayable)].map(amount => {
+                const paisa = amount === null ? totalPayable : amount * 100;
+                const chosen = !invalidTender && cashTenderedPaisa === paisa;
+                return (
+                <Button key={amount ?? 'exact'} variant="secondary" disabled={isProcessing} aria-pressed={chosen}
+                  onClick={() => { setCashTendered(paisa); setTenderText(rupeeText(paisa)); setInvalidTender(false); }}
+                  className={`flex-1 px-0! font-medium! tabular-nums ${chosen ? 'bg-pos-selected!' : ''}`}>
                   {amount === null ? 'Exact' : amount}
                 </Button>
-              ))}
+                );
+              })}
             </div>
             {!cashPaymentValid && (
-              <p className="text-xs font-semibold text-pos-danger-text">Tender must cover the total amount.</p>
+              <p className="text-xs text-pos-danger-text">Tender must cover the total amount.</p>
             )}
           </div>
         )}
 
-        {/* Payment Method Selector */}
-        <div className="space-y-1.5">
+        <div>
           <h3 className="sr-only">Payment Method</h3>
           <SegmentedControl
             label="Payment method"
@@ -269,17 +265,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           />
         </div>
 
-        {/* Action Buttons */}
-        <div className="flex items-center gap-2 pt-0.5">
-          <button
-            type="button"
+        <div className="flex items-center gap-2">
+          <Button variant="outline" size="checkout"
             disabled={isProcessing || (cart.length === 0 && (!canReprintLastOrder || openingLastReceipt))}
             onClick={onOpenPrintModal}
-            className="pos-panel h-pos-touch px-3.5 hover:bg-pos-raised text-pos-secondary hover:text-pos-text text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-40 active:scale-95"
+            className="px-3! text-sm!"
           >
-            <Printer className="w-4 h-4" />
+            <Printer className="size-4" aria-hidden="true" />
             <span>{cart.length > 0 || !canReprintLastOrder ? 'Print' : openingLastReceipt ? 'Opening receipt…' : 'Last receipt'}</span>
-          </button>
+          </Button>
 
           <Button variant="primary" size="checkout"
             type="button"
@@ -288,8 +282,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             className="flex-1"
             aria-label={isProcessing ? undefined : `Complete Order (${paymentMethod === 'scan' ? 'Scan' : paymentMethod === 'card' ? 'Card' : 'Cash'})`}
           >
-            <Power className="w-4 h-4" aria-hidden="true" />
-            <span>{isProcessing ? 'Processing...' : 'Complete Order'}</span>
+            <span>{isProcessing ? 'Processing…' : 'Complete Order'}</span>
           </Button>
         </div>
       </div>
@@ -303,7 +296,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       </aside>}
       {isMobileOpen && (
         <Dialog label="Current order" onClose={() => onCloseMobile?.()} busy={isProcessing}
-          backdropClassName="!p-0 !justify-end" className="w-full max-w-sm h-full bg-pos-surface">
+          side="right" backdropClassName="!p-0 !justify-end" className="w-full max-w-sm h-full bg-pos-surface">
           {drawerContent}
         </Dialog>
       )}
@@ -311,14 +304,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         onClose={() => setKeypadOpen(false)} onConfirm={value => {
           setCashTendered(parseRupees(value)); setTenderText(rupeeText(parseRupees(value))); setInvalidTender(false); setKeypadOpen(false);
         }} />}
-      {confirmClear && <Dialog size="sm" label="Clear current order?" onClose={() => setConfirmClear(false)} className="p-5">
-        <h2 className="font-bold text-pos-text">Clear current order?</h2>
-        <p className="text-sm text-pos-muted mt-2">This removes every item and its instructions from this order.</p>
-        <div className="flex justify-end gap-3 mt-5">
-          <Button variant="ghost" onClick={() => setConfirmClear(false)} >Keep order</Button>
-          <Button variant="soft-destructive" disabled={isProcessing} onClick={() => { onClearCart(); setConfirmClear(false); }} >Clear all items</Button>
-        </div>
-      </Dialog>}
+      {confirmClear && <ConfirmDialog title="Clear current order?" confirmLabel="Clear all items" cancelLabel="Keep order" busy={isProcessing}
+        onClose={() => setConfirmClear(false)} onConfirm={() => { onClearCart(); setConfirmClear(false); }}>
+        This removes every item and its instructions from this order.
+      </ConfirmDialog>}
     </>
   );
 };

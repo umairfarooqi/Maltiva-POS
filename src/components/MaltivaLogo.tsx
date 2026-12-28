@@ -27,16 +27,8 @@ export const MaltivaLogo: React.FC<MaltivaLogoProps> = ({
     >
       <img src="/maltiva-logo.svg" alt={collapsed ? "Maltiva Crust" : ""} className={`${iconSizes[size]} shrink-0 object-contain`} />
 
-      {/* Brand Name matching Image 2 ("Tasty Station" typography style) */}
       {!collapsed && (
-        <div className="leading-tight animate-in fade-in duration-150 overflow-hidden whitespace-nowrap">
-          <h1 className="text-lg font-bold text-pos-text tracking-tight leading-none">
-            Maltiva
-          </h1>
-          <p className="text-sm font-medium text-pos-muted leading-none mt-1">
-            Crust
-          </p>
-        </div>
+        <p className="overflow-hidden whitespace-nowrap text-base font-semibold text-pos-text">Maltiva Crust</p>
       )}
     </div>
   );

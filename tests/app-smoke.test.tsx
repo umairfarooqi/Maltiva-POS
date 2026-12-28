@@ -58,8 +58,8 @@ describe('App login screen and staff PIN reset', () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(screen.getByRole('heading', { name: 'Terminal Login' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Sign In to Terminal' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign in' })).toBeVisible();
     expect(screen.queryByText(/Create Admin/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/First-Time Setup/i)).not.toBeInTheDocument();
 
@@ -109,9 +109,9 @@ describe('App login screen and staff PIN reset', () => {
     expect(PosApi.fetchInitialData).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: 'Password' }));
     await user.type(screen.getByLabelText('Password / PIN'), 'password123');
-    await user.click(screen.getByRole('button', { name: 'Sign In to Terminal' }));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
     await waitFor(() => expect(PosApi.fetchInitialData).toHaveBeenCalledOnce());
-    expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
   it('requires confirmation before logging out', async () => {
@@ -133,7 +133,7 @@ describe('App login screen and staff PIN reset', () => {
     await user.click(screen.getByRole('button', { name: 'Log out' }));
 
     expect(clearSession).toHaveBeenCalledOnce();
-    expect(screen.getByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 
   it('allows an admin to reset a staff member PIN from Staff Management', async () => {

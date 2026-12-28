@@ -34,12 +34,12 @@ export function ImageUploadField({ id, label = 'Image', value, onChange, size = 
   };
 
   return (
-    <div className="group">
-      <label htmlFor={id} className="text-xs font-bold text-pos-secondary block mb-1.5 uppercase tracking-wider">
+    <div>
+      <label htmlFor={id} className="pos-label">
         {label}
       </label>
       <div className="flex items-start gap-3">
-        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-md border border-pos-border bg-pos-raised">
+        <div className="h-20 w-20 shrink-0 overflow-hidden rounded-pos-control bg-pos-raised">
           {isImageSource(value) && (
             <img src={value} alt="" className="h-full w-full object-cover" />
           )}
@@ -48,7 +48,7 @@ export function ImageUploadField({ id, label = 'Image', value, onChange, size = 
           <div className="flex flex-wrap gap-2">
             <input ref={inputRef} type="file" accept="image/*" onChange={handleFile} className="hidden" tabIndex={-1} aria-hidden="true" />
             <Button type="button" variant="secondary" disabled={busy} onClick={() => inputRef.current?.click()}>
-              {busy ? 'Processing...' : 'Choose from computer'}
+              {busy ? 'Processing…' : 'Choose image'}
             </Button>
             {value && (
               <Button type="button" variant="ghost" onClick={() => { setError(''); onChange(''); }}>

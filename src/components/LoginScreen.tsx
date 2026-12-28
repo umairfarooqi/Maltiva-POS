@@ -1,13 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Lock,
-  User as UserIcon,
-  Eye,
-  EyeOff,
-  ArrowRight,
-  AlertCircle,
-  KeyRound,
-} from 'lucide-react';
+import { Check, Eye, EyeOff, X } from 'lucide-react';
 import { User, LoginStaff } from '../types/pos';
 import { PosApi } from '../services/api';
 import { MaltivaLogo } from './MaltivaLogo';
@@ -15,6 +7,7 @@ import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Avatar } from './ui/Avatar';
+import { Badge } from './ui/Badge';
 import { Keypad, backspaceKey } from './ui/Keypad';
 import { alertClasses } from './ui/Alert';
 
@@ -175,114 +168,73 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
   };
 
   const timeFormatted = currentTime.toLocaleTimeString([], {
-    hour: '2-digit',
+    hour: 'numeric',
     minute: '2-digit',
-    second: '2-digit',
     hour12: true,
   });
 
   return (
-    <div className="min-h-dvh w-full overflow-y-auto bg-pos-canvas text-pos-text font-sans select-none flex flex-col justify-between items-center p-4 relative">
-      {notice && <div className="w-full shrink-0 z-10">{notice}</div>}
+    <div className="flex min-h-dvh w-full select-none flex-col items-center justify-between overflow-y-auto bg-pos-canvas px-6 py-5 text-pos-text">
+      {notice && <div className="w-full shrink-0">{notice}</div>}
 
-      {/* -------------------------------------------------------- */}
-      {/* TOP COMPACT BAR: BRAND LOGO + STATUS + TIME              */}
-      {/* -------------------------------------------------------- */}
-      <header className="w-full max-w-4xl flex items-center justify-between z-10 shrink-0 py-1">
-        <div className="flex items-center gap-3">
-          <MaltivaLogo size="sm" showSubtitle={false} />
-          <div className="hidden sm:block border-l border-pos-border pl-3">
-            <span className="text-xs font-bold text-pos-text tracking-wide">Maltiva Crust</span>
-            <span className="text-xs text-pos-muted block leading-none mt-0.5">DHA Phase 3, Lahore</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3">
-          {/* Online / Offline status */}
-          <div className="flex items-center gap-2 px-2.5 py-1 rounded-full bg-pos-surface border border-pos-border text-xs tabular-nums">
-            <span
-              className={`w-1.5 h-1.5 rounded-full ${
-                isOnline ? 'bg-pos-success-text animate-pulse' : 'bg-pos-warning-text'
-              }`}
-            />
-            <span className={isOnline ? 'text-pos-success-text font-semibold' : 'text-pos-warning-text font-semibold'}>
-              {isOnline ? 'System Online' : 'Offline Mode'}
-            </span>
-          </div>
-
-          {/* Real-time Clock */}
-          <div className="hidden sm:block text-right tabular-nums text-xs font-semibold text-pos-secondary">
-            {timeFormatted}
-          </div>
+      <header className="flex w-full max-w-[52rem] shrink-0 items-center justify-between gap-4">
+        <MaltivaLogo size="md" />
+        <div className="flex items-center gap-3 text-sm text-pos-muted">
+          {!isOnline && <Badge tone="warning">Offline mode</Badge>}
+          <span className="tabular-nums">{timeFormatted}</span>
         </div>
       </header>
 
-      {/* -------------------------------------------------------- */}
-      {/* CENTER: RESPONSIVE STAFF SELECTION AND AUTHENTICATION         */}
-      {/* -------------------------------------------------------- */}
-      <main className="w-full max-w-[760px] z-10 my-auto py-3">
-        <div className="pos-panel overflow-hidden transition-all">
-          <div className="p-4 sm:p-5 grid gap-4 sm:grid-cols-2">
-            <fieldset disabled={isLoading} className="contents">
-            <div className="space-y-4 min-w-0">
-            {/* Title Header */}
-            <div className="text-center">
-              <h2 className="text-xl font-bold text-pos-text tracking-tight">Terminal Login</h2>
-              <p className="text-xs text-pos-muted mt-0.5">Select profile and enter PIN to access POS</p>
+      <main className="my-auto w-full max-w-[52rem] py-5">
+        <div className="pos-panel overflow-hidden">
+          <fieldset disabled={isLoading} className="min-w-0">
+            <div className="grid md:min-h-[31rem] md:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="min-w-0 space-y-4 p-6">
+            <div>
+              <h2 className="text-xl font-semibold text-pos-text">Sign in</h2>
+              <p className="mt-0.5 text-sm text-pos-muted">Choose your name, then enter your PIN or password.</p>
             </div>
 
-            {/* Error Banner */}
             {errorMessage && (
-              <div
-                role="alert"
-                className={alertClasses('danger', 'flex items-center gap-2 animate-in fade-in duration-150')}
-              >
-                <AlertCircle className="w-4 h-4 text-pos-danger-text shrink-0" />
-                <span className="font-medium flex-1">{errorMessage}</span>
-                <Button variant="ghost-destructive" size="icon"
-                  type="button"
-                  aria-label="Dismiss login error"
-                  onClick={() => setErrorMessage('')}
-                >
-                  ✕
+              <div role="alert" className={alertClasses('danger', 'flex items-center gap-2')}>
+                <span className="flex-1">{errorMessage}</span>
+                <Button variant="ghost" size="icon-compact" aria-label="Dismiss login error" onClick={() => setErrorMessage('')}>
+                  <X className="size-4" aria-hidden="true" />
                 </Button>
               </div>
             )}
 
-            {/* Staff Selection Buttons */}
-            <div className="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto">
+            <div className="-mx-2 max-h-80 space-y-1 overflow-y-auto px-2">
               {activeStaff.map(u => {
                 const isSelected = selectedUser?.id === u.id;
                 return (
                   <button
                     key={u.id}
                     type="button"
-                    aria-pressed={selectedUser?.id === u.id} onClick={() => handleSelectStaff(u)}
-                    className={`p-2.5 rounded-xl border text-left flex items-center gap-2.5 transition-all cursor-pointer ${
-                      isSelected
-                        ? 'bg-pos-selected border-pos-accent shadow-sm ring-1 ring-pos-accent'
-                        : 'bg-pos-inset border-pos-border hover:border-pos-border hover:bg-pos-raised'
+                    aria-pressed={isSelected}
+                    onClick={() => handleSelectStaff(u)}
+                    className={`flex w-full cursor-pointer items-center gap-3 rounded-pos-control px-3 py-2.5 text-left transition-colors duration-[var(--pos-transition-fast)] ${
+                      isSelected ? 'bg-pos-selected' : 'hover:bg-pos-inset'
                     }`}
                   >
-                    <div className="relative shrink-0">
-                      <Avatar name={u.name || u.username || 'U'} src={u.avatar} size="md" />
-                      {isSelected && (
-                        <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-pos-success-text rounded-full border border-pos-surface" />
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-pos-text truncate leading-tight">{u.name}</p>
-                      <span className="text-xs text-pos-muted">@{u.username}</span>
-                    </div>
+                    <Avatar name={u.name || u.username || 'U'} src={u.avatar} size="md" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-medium text-pos-text">{u.name}</span>{' '}
+                      <span className="block text-xs text-pos-muted">@{u.username}</span>
+                    </span>
+                    {isSelected && <Check className="size-5 shrink-0 text-pos-accent" aria-hidden="true" />}
                   </button>
                 );
               })}
+              {activeStaff.length === 0 && (
+                <p className="text-sm text-pos-muted">
+                  No active staff accounts found. Provision an administrator from the server terminal (<code className="text-pos-text">npm run admin:setup</code>).
+                </p>
+              )}
+            </div>
             </div>
 
-            </div>
-            <div className="space-y-3 min-w-0">
-            {/* Mode Tabs: PIN Pad vs Password */}
+            <div className="min-w-0 space-y-4 border-t border-pos-divider bg-pos-chrome p-6 md:border-l md:border-t-0">
             <SegmentedControl
               label="Sign-in method"
               size="default"
@@ -290,34 +242,18 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
               value={authMethod}
               onChange={setAuthMethod}
               options={[
-                { value: 'pin', label: 'Quick PIN', icon: KeyRound },
-                { value: 'password', label: 'Password', icon: Lock },
+                { value: 'pin', label: 'PIN' },
+                { value: 'password', label: 'Password' },
               ] as const}
             />
 
             {/* Form: PIN Pad Mode */}
             {authMethod === 'pin' ? (
               <form onSubmit={handleSignIn} className="space-y-3">
-                {/* 4 PIN Dots */}
-                <div className="py-2 text-center bg-pos-inset rounded-xl border border-pos-border">
-                  <div className="flex items-center justify-center gap-3.5">
-                    {[0, 1, 2, 3].map(i => {
-                      const isFilled = pin.length > i;
-                      const isNext = pin.length === i;
-                      return (
-                        <div
-                          key={i}
-                          className={`w-3.5 h-3.5 rounded-full transition-all duration-150 ${
-                            isFilled
-                              ? 'bg-pos-success-text scale-110'
-                              : isNext
-                              ? 'border-2 border-pos-accent scale-105'
-                              : 'border-2 border-pos-border'
-                          }`}
-                        />
-                      );
-                    })}
-                  </div>
+                <div className="flex items-center justify-center gap-4 py-2" aria-hidden="true">
+                  {[0, 1, 2, 3].map(i => (
+                    <span key={i} className={`size-3 rounded-full transition-[background-color,transform] duration-[var(--pos-transition-fast)] ease-pos ${pin.length > i ? 'scale-110 bg-pos-accent' : 'bg-pos-strong'}`} />
+                  ))}
                 </div>
 
                 {/* Number pad */}
@@ -327,7 +263,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                 />
 
                 {/* Primary Button */}
-                <Button variant="primary"
+                <Button variant="primary" size="checkout"
                   type="submit"
                   disabled={isLoading}
                   className="w-full"
@@ -335,23 +271,19 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   {isLoading ? (
                     <span>Verifying...</span>
                   ) : (
-                    <>
-                      <span>Sign In to Terminal</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
+                    <span>Sign in</span>
                   )}
                 </Button>
                 <p className="text-xs text-pos-muted text-center">
-                  PIN opens the till. Use Password for manager and admin tools.
+                  A PIN opens the till. Managers and admins use a password.
                 </p>
               </form>
             ) : (
               /* Form: Password Mode */
               <form onSubmit={handleSignIn} className="space-y-3">
-                <div className="space-y-1">
-                  <label htmlFor="loginscreen-field-1" className="text-xs font-medium text-pos-secondary ml-1">Username</label>
+                <div>
+                  <label htmlFor="loginscreen-field-1" className="pos-label">Username</label>
                   <div className="relative">
-                    <UserIcon className="w-4 h-4 text-pos-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <Input id="loginscreen-field-1"
                       type="text"
                       autoComplete="username"
@@ -359,18 +291,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={username}
                       onChange={e => setUsername(e.target.value)}
                       placeholder="Username"
-                      className="w-full pl-10 pr-3"
+                      className="w-full"
                     />
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                <div>
                   <div className="flex items-center justify-between">
-                    <label htmlFor="login-password" className="text-xs font-medium text-pos-secondary ml-1">Password / PIN</label>
-                    <span className="text-xs text-pos-muted">Contact Admin for PIN reset</span>
+                    <label htmlFor="login-password" className="pos-label">Password / PIN</label>
+                    <span className="mb-1.5 text-xs text-pos-muted">Contact Admin for PIN reset</span>
                   </div>
                   <div className="relative">
-                    <Lock className="w-4 h-4 text-pos-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <Input
                       id="login-password" type={showPassword ? 'text' : 'password'}
                       autoComplete="current-password"
@@ -378,7 +309,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                       value={password}
                       onChange={e => setPassword(e.target.value)}
                       placeholder="Enter password or PIN"
-                      className="w-full pl-10 pr-12"
+                      className="w-full pr-12"
                     />
                     <Button variant="ghost" size="icon"
                       type="button"
@@ -391,7 +322,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   </div>
                 </div>
 
-                <Button variant="primary"
+                <Button variant="primary" size="checkout"
                   type="submit"
                   disabled={isLoading}
                   className="w-full"
@@ -399,32 +330,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
                   {isLoading ? (
                     <span>Verifying...</span>
                   ) : (
-                    <>
-                      <span>Sign In to Terminal</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
+                    <span>Sign in</span>
                   )}
                 </Button>
               </form>
             )}
 
             </div>
-            </fieldset>
-            {activeStaff.length === 0 && (
-              <p className="text-center text-xs text-pos-muted">
-                No active staff accounts found. Provision an administrator from the server terminal (<code className="text-pos-accent">npm run admin:setup</code>).
-              </p>
-            )}
-          </div>
+            </div>
+          </fieldset>
         </div>
       </main>
 
-      {/* -------------------------------------------------------- */}
-      {/* BOTTOM FOOTER: DISCREET TERMINAL METRICS                 */}
-      {/* -------------------------------------------------------- */}
-      <footer className="w-full max-w-4xl flex items-center justify-between text-xs text-pos-muted z-10 shrink-0 py-1">
-        <span>Station #01 &bull; Front Counter</span>
-        <span>Maltiva POS v{__APP_VERSION__}</span>
+      <footer className="flex w-full max-w-[52rem] shrink-0 items-center justify-between text-xs text-pos-muted">
+        <span>Phase 3 DHA, Lahore</span>
+        <span>Version {__APP_VERSION__}</span>
       </footer>
     </div>
   );

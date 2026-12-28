@@ -122,13 +122,13 @@ describe('phase 1 cashier decisions', () => {
     await screen.findByText(INITIAL_PRODUCTS[0].name);
     await user.click(screen.getByRole('button', { name: 'Daily Sales' }));
     expect(screen.getByRole('status')).toHaveTextContent('Loading complete saved sales');
-    expect(screen.queryByText(/Filtered Orders Register/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Orders \(/)).not.toBeInTheDocument();
     await act(async () => resolve(json({ categories: INITIAL_CATEGORIES, products: INITIAL_PRODUCTS, orders: [saved], tables: [], users: INITIAL_USERS, printerSettings: INITIAL_PRINTER_SETTINGS, inventoryLogs: [] })));
-    expect(await screen.findByText(/Filtered Orders Register \(1\)/)).toBeVisible();
+    expect(await screen.findByText('Orders (1)')).toBeVisible();
     await vi.advanceTimersByTimeAsync(5000);
-    expect(screen.getByText(/Filtered Orders Register \(1\)/)).toBeVisible();
+    expect(screen.getByText('Orders (1)')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Daily Sales' }));
-    expect(screen.getByText(/Filtered Orders Register \(1\)/)).toBeVisible();
+    expect(screen.getByText('Orders (1)')).toBeVisible();
   }, 15000);
   it('shows a retryable report error instead of presenting offline cached totals as fresh', async () => {
     const transport = globalThis.fetch; let reads = 0;
@@ -140,7 +140,7 @@ describe('phase 1 cashier decisions', () => {
     await user.click(screen.getByRole('button', { name: 'Daily Sales' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Reports need the local POS server');
     expect(screen.getByRole('button', { name: 'Retry report' })).toBeEnabled();
-    expect(screen.queryByText(/Filtered Orders Register/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Orders \(/)).not.toBeInTheDocument();
   }, 15000);
   it('looks up and reprints an older receipt without changing the active cart, customer confirmation or sale count', async () => {
     sessionUser = INITIAL_USERS[1];
@@ -337,7 +337,7 @@ describe('phase 1 cashier decisions', () => {
     await submitted;
     const key = PosStorage.getDraft()!.attempt!.idempotencyKey;
     act(() => endSession('checkout-test-session'));
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     release();
     await waitFor(() => expect(requests).toHaveLength(1));
     await waitFor(async () => expect((await PendingOutbox.list())[0]?.idempotencyKey).toBe(key));
@@ -369,7 +369,7 @@ describe('phase 1 cashier decisions', () => {
     const confirmation = JSON.parse(localStorage.getItem('pos_customer_display_state')!).lastPlacedOrder;
     await user.click(screen.getByRole('button', { name: 'Close receipt preview' }));
     await user.click(screen.getByRole('button', { name: 'Settings' }));
-    await user.click(screen.getByRole('button', { name: 'Print Test Slip' }));
+    await user.click(screen.getByRole('button', { name: 'Print test slip' }));
     expect(screen.getByRole('dialog', { name: 'Receipt preview' })).toHaveTextContent('TEST SLIP - NOT A SALE');
     expect(screen.getByRole('dialog', { name: 'Receipt preview' })).toHaveTextContent('Sample item - TEST ONLY');
     expect(JSON.parse(localStorage.getItem('pos_customer_display_state')!).lastPlacedOrder).toEqual(confirmation);
@@ -448,7 +448,7 @@ describe('phase 1 cashier decisions', () => {
     const deletion = vi.spyOn(PendingOutbox, 'remove').mockRejectedValue(new Error('Recovery storage interrupted'));
     const user = await checkout();
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Checkout could not finish'));
-    expect(screen.getByRole('button', { name: 'Processing...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Processing…' })).toBeDisabled();
     expect(await PendingOutbox.list()).toHaveLength(1);
     deletion.mockRestore();
     await user.click(screen.getByRole('button', { name: 'Retry sync' }));
@@ -467,7 +467,7 @@ describe('phase 1 cashier decisions', () => {
       await waitFor(() => expect(release).toBeTypeOf('function'), { timeout: 5000 });
     });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Checkout could not finish'));
-    expect(screen.getByRole('button', { name: 'Processing...' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Processing…' })).toBeDisabled();
     deletion.mockRestore();
     await act(async () => { await release(); });
     await waitFor(() => expect(screen.getByText('Cart is empty')).toBeVisible());
@@ -621,7 +621,7 @@ it('stock polling does not erase an unsaved settings form when server settings a
   await waitFor(() => expect(reads).toBeGreaterThan(0));
   await act(async () => {});
   await user.click(screen.getByRole('button', { name: 'Settings' }));
-  const input = screen.getByRole('textbox', { name: 'Store Name' });
+  const input = screen.getByRole('textbox', { name: 'Store name' });
   fireEvent.change(input, { target: { value: 'Unsaved store draft' } });
   const before = reads;
   await act(async () => { window.dispatchEvent(new Event('online')); });

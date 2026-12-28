@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import { CartItem, Product, SelectedVariationItem, VariationGroup } from '../types/pos';
 import { Dialog, DialogHeader } from './ui/Dialog';
 import { formatPKR } from '../utils/formatCurrency';
+import { alertClasses } from './ui/Alert';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
 import { QuantityStepper } from './ui/QuantityStepper';
@@ -120,10 +121,9 @@ export const VariationModal: React.FC<VariationModalProps> = ({
 
   return (
     <Dialog size="md" label={initialItem ? `Edit ${product.name}` : `Customize ${product.name}`} onClose={onClose}>
-        {error && <p role="alert" className="p-4 text-sm text-pos-danger-text">{error}</p>}
+        {error && <p role="alert" className={alertClasses('danger', 'mx-5 mt-4')}>{error}</p>}
         {/* Header */}
         <DialogHeader
-          className="border-b border-pos-divider p-3"
           media={<img
                 src={product.image}
                 alt={product.name}
@@ -133,32 +133,31 @@ export const VariationModal: React.FC<VariationModalProps> = ({
                     event.currentTarget.src = '/placeholder-dish.svg';
                   }
                 }}
-                className="size-12 shrink-0 rounded-pos-control border border-pos-border object-cover"
+                className="size-12 shrink-0 rounded-pos-control object-cover"
               />}
-          eyebrow={product.categoryName}
           title={product.name}
-          description={`Base price: ${formatPKR(product.pricePaisa)}`}
+          description={`${formatPKR(product.pricePaisa)}`}
           onClose={onClose}
           closeLabel="Close item options"
         />
 
         {/* Variations List (Scrollable) */}
-        <div className="min-h-0 p-3 overflow-y-auto space-y-4 flex-1">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
           {product.variations.length === 0 ? (
             <p className="text-sm text-pos-muted py-2">
-              No extra variations for this dish. You can add notes or adjust quantity below.
+              This dish has no options. Add a note or change the quantity below.
             </p>
           ) : (
             product.variations.map(group => (
               <div key={group.id} id={`option-group-${group.id}`} tabIndex={-1} className="space-y-2">
                 {missingGroup === group.id && <p role="alert" className="text-sm text-pos-danger-text">Choose an option for {group.name}.</p>}
                 <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-pos-text uppercase tracking-wider">
+                  <h4 className="text-sm font-medium text-pos-text">
                     {group.name}
                   </h4>
-                  <span className="text-xs font-medium text-pos-muted">
+                  <span className="text-xs text-pos-muted">
                     {group.required ? 'Required' : 'Optional'}
-                    {group.multiSelect && ' • Choose multiple'}
+                    {group.multiSelect && ', choose any'}
                   </span>
                 </div>
 
@@ -173,17 +172,17 @@ export const VariationModal: React.FC<VariationModalProps> = ({
                         type="button"
                         aria-pressed={isSelected}
                         onClick={() => { handleSelectOption(group, opt.id); setMissingGroup(null); }}
-                        className={`w-full flex items-center justify-between p-3 rounded-md border text-xs transition ${
+                        className={`flex min-h-12 w-full cursor-pointer items-center justify-between rounded-pos-control border px-3 text-sm transition-colors duration-[var(--pos-transition-fast)] ${
                           isSelected
-                            ? 'border-pos-accent bg-pos-selected text-pos-text font-semibold'
-                            : 'border-pos-border hover:border-pos-control text-pos-secondary bg-pos-surface'
+                            ? 'border-pos-accent bg-pos-selected font-medium text-pos-text'
+                            : 'border-pos-border text-pos-secondary hover:border-pos-control'
                         }`}
                       >
                         <div className="flex items-center gap-2.5">
                           <div
-                            className={`w-4 h-4 ${group.multiSelect ? 'rounded-md' : 'rounded-full'} flex items-center justify-center border ${
+                            className={`size-5 ${group.multiSelect ? 'rounded-pos-inner' : 'rounded-full'} flex items-center justify-center border ${
                               isSelected
-                                ? 'bg-pos-action border-pos-accent text-pos-action-text'
+                                ? 'border-pos-action bg-pos-action text-pos-action-text'
                                 : 'border-pos-control'
                             }`}
                           >
@@ -191,7 +190,7 @@ export const VariationModal: React.FC<VariationModalProps> = ({
                           </div>
                           <span>{opt.name}</span>
                         </div>
-                        <span className={`tabular-nums ${isSelected ? 'text-pos-accent' : 'text-pos-muted'}`}>
+                        <span className={`tabular-nums ${isSelected ? 'text-pos-text' : 'text-pos-muted'}`}>
                           {opt.priceDeltaPaisa > 0
                             ? `+${formatPKR(opt.priceDeltaPaisa)}`
                             : opt.priceDeltaPaisa < 0
@@ -207,8 +206,8 @@ export const VariationModal: React.FC<VariationModalProps> = ({
           )}
 
           {/* Kitchen Notes */}
-          <div className="space-y-1.5 pt-2">
-            <label htmlFor="item-notes" className="text-xs font-bold text-pos-text uppercase tracking-wider block">
+          <div>
+            <label htmlFor="item-notes" className="pos-label">
               Special Instructions
             </label>
             <Input
@@ -216,14 +215,14 @@ export const VariationModal: React.FC<VariationModalProps> = ({
               type="text"
               value={notes}
               onChange={e => setNotes(e.target.value)}
-              placeholder="e.g. Less salt, dressing on the side..."
+              placeholder="e.g. Less salt, dressing on the side"
               className="w-full"
             />
           </div>
         </div>
 
         {/* Footer: Quantity & Add Button */}
-        <div className="shrink-0 p-3 border-t border-pos-divider bg-pos-inset/60 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-pos-divider px-5 py-3">
           <QuantityStepper
             value={quantity}
             decrementLabel="Decrease item quantity"

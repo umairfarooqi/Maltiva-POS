@@ -15,8 +15,8 @@ describe('login pending state', () => {
     render(<LoginScreen availableUsers={[staff]} isOnline onLoginSuccess={onLogin} />);
     await user.click(screen.getByRole('button', { name: 'Password' }));
     await user.type(screen.getByLabelText('Password / PIN'), 'secret123');
-    await user.click(screen.getByRole('button', { name: 'Sign In to Terminal' }));
-    expect(screen.getByRole('button', { name: 'Quick PIN' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(screen.getByRole('button', { name: 'PIN' })).toBeDisabled();
     expect(screen.getByLabelText('Password / PIN')).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Verifying...' })).toBeDisabled();
     await user.keyboard('1234{Enter}');

@@ -31,7 +31,7 @@ export const Header: React.FC<HeaderProps> = ({
             <Menu className="w-5 h-5" aria-hidden="true" />
           </Button>
         )}
-        <span className="text-sm font-bold text-pos-text tracking-tight">Maltiva POS</span>
+        <span className="text-base font-semibold text-pos-text">Maltiva Crust</span>
       </div>
 
       {/* Right: Mobile Cart Trigger & User Profile */}

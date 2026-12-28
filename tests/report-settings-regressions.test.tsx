@@ -19,12 +19,12 @@ const orders: Order[] = [
 const report = () => render(<ProfitLossView orders={orders} products={[]} categories={[{ id: 'a', name: 'A', icon: '', itemCount: 1, order: 1 }]} userRole="admin" />);
 it('category filter scopes order count and payment revenue to the selected line snapshots', () => {
   report(); fireEvent.change(screen.getByLabelText('Profit category filter'), { target: { value: 'a' } });
-  expect(screen.getByText('Revenue excluding tax across 1 orders')).toBeInTheDocument();
+  expect(screen.getByText('Sales without tax').closest('[data-stat]')).toHaveTextContent('1 order');
   const payments = screen.getByLabelText('Revenue by payment method');
   expect(within(payments).getByText('cash').parentElement).toHaveTextContent('100');
   expect(within(payments).getByText('card').parentElement).toHaveTextContent('0');
   fireEvent.change(screen.getByLabelText('Profit payment filter'), { target: { value: 'card' } });
-  expect(screen.getByText('Revenue excluding tax across 0 orders')).toBeInTheDocument();
+  expect(screen.getByText('Sales without tax').closest('[data-stat]')).toHaveTextContent('0 orders');
 });
 
 function crossDayCashRefund(): Order {
@@ -47,23 +47,23 @@ it('keeps the late-night sale and next-day cash refund on their business dates i
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-11-16T20:00:00Z'));
   const sale = crossDayCashRefund();
-  render(<DashboardView orders={[sale]} products={[]} currentUser={INITIAL_USERS[0]} onNavigateToTab={vi.fn()}
+  render(<DashboardView orders={[sale]} products={[]}
     timeZone="Asia/Karachi" dayCutoffHour={4} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Custom Dates' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
   const selectDay = (date: string) => {
-    fireEvent.change(screen.getByLabelText(/From Date/), { target: { value: date } });
-    fireEvent.change(screen.getByLabelText(/To Date/), { target: { value: date } });
+    fireEvent.change(screen.getByLabelText('From date'), { target: { value: date } });
+    fireEvent.change(screen.getByLabelText('To date'), { target: { value: date } });
   };
   selectDay('2026-11-14');
-  expect(screen.getByText('Filtered Orders Register (1)')).toBeInTheDocument();
-  expect(screen.getByText('Card Terminal').closest('.pos-panel')).toHaveTextContent('Rs. 1,080');
-  expect(screen.queryByText(/Refunds: -/)).not.toBeInTheDocument();
+  expect(screen.getByText('Orders (1)')).toBeInTheDocument();
+  expect(screen.getByText('Card', { selector: 'dt' }).closest('[data-stat]')).toHaveTextContent('Rs. 1,080');
+  expect(screen.queryByText(/Refunds -/)).not.toBeInTheDocument();
 
   selectDay('2026-11-15');
-  fireEvent.click(screen.getByRole('button', { name: 'Cash Only' }));
-  expect(screen.getByText('Filtered Orders Register (0)')).toBeInTheDocument();
-  expect(screen.getByText('Cash Drawer').closest('.pos-panel')).toHaveTextContent('Rs. -1,080');
-  expect(screen.getByText(/Refunds: -Rs\. 1,080/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Cash' }));
+  expect(screen.getByText('Orders (0)')).toBeInTheDocument();
+  expect(screen.getByText('Cash', { selector: 'dt' }).closest('[data-stat]')).toHaveTextContent('Rs. -1,080');
+  expect(screen.getByText(/Refunds -Rs\. 1,080/)).toBeInTheDocument();
 });
 
 it('shows a cash refund from an earlier card sale in the selected category and subtracts its restocked cost', () => {
@@ -72,7 +72,7 @@ it('shows a cash refund from an earlier card sale in the selected category and s
   const sale = crossDayCashRefund();
   render(<ProfitLossView orders={[sale]} products={[]} categories={[{ id: 'night-menu', name: 'Night Menu', icon: '', itemCount: 1, order: 1 }]}
     userRole="admin" timeZone="Asia/Karachi" dayCutoffHour={4} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Custom Dates' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Custom' }));
   fireEvent.change(screen.getByLabelText('Profit start date'), { target: { value: '2026-11-15' } });
   fireEvent.change(screen.getByLabelText('Profit end date'), { target: { value: '2026-11-15' } });
   fireEvent.change(screen.getByLabelText('Profit payment filter'), { target: { value: 'cash' } });
@@ -81,8 +81,8 @@ it('shows a cash refund from an earlier card sale in the selected category and s
   const payments = screen.getByLabelText('Revenue by payment method');
   expect(within(payments).getByText('cash').parentElement).toHaveTextContent('Rs. -990');
   expect(within(payments).getByText('card').parentElement).toHaveTextContent('Rs. 0');
-  expect(screen.getByText('Customer Selling Revenue').closest('.pos-panel')).toHaveTextContent('Rs. -990');
-  expect(screen.getByText('Raw Material Food Cost').closest('.pos-panel')).toHaveTextContent('Rs. -550');
+  expect(screen.getByText('Sales without tax').closest('[data-stat]')).toHaveTextContent('Rs. -990');
+  expect(screen.getByText('Food cost').closest('[data-stat]')).toHaveTextContent('Rs. -550');
   const row = screen.getByText(sale.items[0].productName).closest('tr')!;
   expect(within(row).getByText('-1')).toBeInTheDocument();
   expect(row).toHaveTextContent('Rs. -440');
@@ -91,7 +91,7 @@ it('exports complete CSV through a Blob, preserving hash, comma, quotes and cate
   let blob!: Blob;
   vi.stubGlobal('URL', { createObjectURL: vi.fn((data: Blob) => { blob = data; return 'blob:report'; }), revokeObjectURL: vi.fn() });
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
-  report(); fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+  report(); fireEvent.click(screen.getByRole('button', { name: 'Download for Excel' }));
   const text = await new Promise<string>(done => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.readAsText(blob); });
   expect(click).toHaveBeenCalledOnce(); expect(blob.type).toBe('text/csv;charset=utf-8');
   expect(text).toContain('"Deal #1, ""Special"""'); expect(text).toContain('"A ""quoted"""');
@@ -101,11 +101,11 @@ it('manager settings are read-only while local appearance remains usable', () =>
   const save = vi.fn();
   render(<SettingsView settings={INITIAL_PRINTER_SETTINGS} currentUser={{ ...INITIAL_USERS[0], role: 'manager' }} onSaveSettings={save} onOpenTestPrint={vi.fn()} />);
   expect(screen.getByText(/Store, tax and printer settings are read-only/)).toBeInTheDocument();
-  expect(screen.getByLabelText('Store Name')).toBeDisabled();
-  expect(screen.getByLabelText('Sales Tax %')).toBeDisabled();
-  expect(screen.getByRole('button', { name: 'Apply All Changes' })).toBeDisabled();
+  expect(screen.getByLabelText('Store name')).toBeDisabled();
+  expect(screen.getByLabelText('Tax rate (%)')).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
   expect(screen.getByRole('switch', { name: 'Dark mode' })).toBeEnabled();
-  fireEvent.click(screen.getByRole('button', { name: 'Apply All Changes' })); expect(save).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
 });
 
 it('CSV escapes formula-like names while preserving negative financial values', async () => {
@@ -115,7 +115,7 @@ it('CSV escapes formula-like names while preserving negative financial values', 
   const free = { ...orders[0], items: [{ ...orders[0].items[0], productName: '=SUM(1,2)', categoryName: '@category', netRevenuePaisa: 0, totalPricePaisa: 0, totalCostPaisa: 500 }] };
   render(<ProfitLossView orders={[free]} products={[]} categories={[]} userRole="admin" />);
   expect(screen.getByText('=SUM(1,2)').closest('tr')).not.toHaveTextContent('+Rs. -');
-  fireEvent.click(screen.getByRole('button', { name: 'Export CSV' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Download for Excel' }));
   const text = await new Promise<string>(done => { const reader = new FileReader(); reader.onload = () => done(String(reader.result)); reader.readAsText(blob); });
   expect(text).toContain("'=SUM(1,2)"); expect(text).toContain("'@category");
   expect(text).toContain('"-5.00"'); expect(text).not.toContain("'-5.00");

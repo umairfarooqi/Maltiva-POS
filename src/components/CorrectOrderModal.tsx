@@ -4,7 +4,7 @@ import type { Order, OrderRefund } from '../types/pos';
 import { computeRefundPreview, orderNetTotalPaisa } from '../shared/refundMath';
 import { ReceiptsApi, RefundUnconfirmedError } from '../services/receiptsApi';
 import { formatPKR } from '../utils/formatCurrency';
-import { Dialog, DialogHeader } from './ui/Dialog';
+import { Dialog, DialogHeader, dialogFooter } from './ui/Dialog';
 import { Button } from './ui/Button';
 import { QuantityStepper } from './ui/QuantityStepper';
 import { alertClasses } from './ui/Alert';
@@ -92,32 +92,29 @@ export const CorrectOrderModal: React.FC<CorrectOrderModalProps> = ({ order, onC
 
   return (
     <Dialog size="xl" label="Correct order" busy={busy} onClose={close}>
-      <div className="shrink-0 border-b border-pos-divider bg-pos-inset/80 p-4">
-        <DialogHeader
-          media={<PencilLine className="size-5 shrink-0 text-pos-accent" aria-hidden="true" />}
-          title={`Correct Order ${order.orderNumber}`}
-          description="Set each item to the quantity the customer really ordered. Add extra items as a new order."
-          onClose={close}
-          closeLabel="Close order correction"
-          closeDisabled={busy}
-        />
-      </div>
+      <DialogHeader
+        title={`Correct Order ${order.orderNumber}`}
+        description="Set each item to the quantity the customer really ordered. Add extra items as a new order."
+        onClose={close}
+        closeLabel="Close order correction"
+        closeDisabled={busy}
+      />
 
       <form onSubmit={save} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-          <ul className="divide-y divide-pos-divider rounded-md border border-pos-border">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <ul className="divide-y divide-pos-divider rounded-pos-control border border-pos-border">
             {lines.map(line => {
               const quantity = quantityOf(line);
               return (
                 <li key={line.item.id} className="flex items-center justify-between gap-3 p-3">
                   <div className="min-w-0 flex-1">
-                    <p className="text-sm font-semibold text-pos-text">{line.item.productName}</p>
+                    <p className="text-sm font-medium text-pos-text">{line.item.productName}</p>
                     <p className="mt-0.5 text-xs text-pos-muted">
                       {formatPKR(line.item.unitPricePaisa)} each
-                      {line.item.selectedVariations?.length ? ` • ${line.item.selectedVariations.map(option => option.optionName).join(', ')}` : ''}
+                      {line.item.selectedVariations?.length ? `, ${line.item.selectedVariations.map(option => option.optionName).join(', ')}` : ''}
                     </p>
                     {quantity !== line.current && (
-                      <p className="mt-0.5 text-xs font-semibold text-pos-warning-text">
+                      <p className="mt-0.5 text-xs text-pos-warning-text">
                         {quantity ? `Changed from ${line.current} to ${quantity}` : `Removed (was ${line.current})`}
                       </p>
                     )}
@@ -139,22 +136,22 @@ export const CorrectOrderModal: React.FC<CorrectOrderModalProps> = ({ order, onC
           <p className="text-xs text-pos-muted">At least one item must stay. To cancel the whole order, use Refund / Return.</p>
         </div>
 
-        <dl className="mx-4 mb-3 shrink-0 space-y-1 rounded-md border border-pos-border bg-pos-inset p-3 text-sm">
+        <dl className="mx-5 mb-4 shrink-0 space-y-1 rounded-pos-control bg-pos-inset px-4 py-3 text-sm">
           <div className="flex justify-between text-xs text-pos-secondary">
             <dt>Current total</dt><dd className="tabular-nums">{formatPKR(currentTotal)}</dd>
           </div>
           <div className="flex justify-between text-xs text-pos-secondary">
             <dt>Corrected total</dt><dd className="tabular-nums">{formatPKR(currentTotal - giveBack)}</dd>
           </div>
-          <div className="flex justify-between border-t border-pos-divider pt-1 text-base font-bold text-pos-text">
-            <dt>Give back by {payout}</dt><dd className="tabular-nums text-pos-accent">{formatPKR(giveBack)}</dd>
+          <div className="flex justify-between items-baseline pt-1 text-base font-semibold text-pos-text">
+            <dt>Give back by {payout}</dt><dd className="tabular-nums">{formatPKR(giveBack)}</dd>
           </div>
         </dl>
 
         {/* Outside the scrolling list so it stays visible beside the actions. */}
-        {error && <div role="alert" className={alertClasses('danger', 'mx-4 mb-3 shrink-0')}>{error}</div>}
+        {error && <div role="alert" className={alertClasses('danger', 'mx-5 mb-3 shrink-0')}>{error}</div>}
 
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-pos-divider bg-pos-surface p-3">
+        <div className={dialogFooter}>
           {recovery && <Button variant="outline" disabled={busy} onClick={() => void checkReceipt()}>
             {requestMode === 'refresh' ? 'Checking receipt…' : 'Check receipt'}
           </Button>}

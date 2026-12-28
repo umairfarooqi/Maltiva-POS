@@ -124,18 +124,18 @@ export const CustomerDisplayWindow: React.FC = () => {
         {!hasItems && !lastOrder ? (
           <section aria-label="Welcome" className="grid items-center gap-8 lg:gap-12 lg:grid-cols-2 min-h-[calc(100dvh-12rem)]">
             <div className="max-w-xl">
-              <p className="text-lg text-pos-accent font-semibold mb-4">Good food. Good to see you.</p>
-              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-bold leading-tight tracking-tight text-balance">Welcome to {settings.storeName || 'Maltiva'}</h1>
+              <p className="mb-4 text-lg text-pos-accent">Good food. Good to see you.</p>
+              <h1 className="text-4xl sm:text-5xl lg:text-6xl font-semibold leading-tight tracking-tight text-balance">Welcome to {settings.storeName || 'Maltiva'}</h1>
               <p className="mt-6 text-lg sm:text-xl leading-relaxed text-pos-secondary">Your order will appear here as we take it.</p>
               <p className="mt-3 text-base text-pos-muted">Take a moment. Find your favourite.</p>
             </div>
-            <img src={welcomeImage} alt="Freshly prepared food at Maltiva" className="w-full aspect-[4/3] max-h-[520px] rounded-xl object-cover" />
+            <img src={welcomeImage} alt="Freshly prepared food at Maltiva" className="w-full aspect-[4/3] max-h-[520px] rounded-pos-panel object-cover" />
           </section>
         ) : hasItems ? (
           <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)] items-start">
             <section aria-labelledby="customer-order-title" className="min-w-0">
               <div className="flex flex-wrap items-baseline justify-between gap-3 mb-6">
-                <h1 id="customer-order-title" className="text-3xl sm:text-4xl font-bold tracking-tight">Your order</h1>
+                <h1 id="customer-order-title" className="text-3xl sm:text-4xl font-semibold tracking-tight">Your order</h1>
                 <span className="text-base text-pos-secondary">{itemCount} {itemCount === 1 ? 'item' : 'items'}</span>
               </div>
               <p className="text-base text-pos-secondary mb-5">Everything looking right? Let us know if you need a change.</p>
@@ -152,9 +152,9 @@ export const CustomerDisplayWindow: React.FC = () => {
                             event.currentTarget.src = '/placeholder-dish.svg';
                           }
                         }}
-                        className="w-full h-full rounded-lg object-cover bg-pos-raised"
+                        className="w-full h-full rounded-pos-control object-cover bg-pos-raised"
                       />
-                      <span className="absolute -bottom-1 -right-1 min-w-6 h-6 sm:min-w-8 sm:h-8 px-1 rounded-md border border-pos-control bg-pos-surface text-pos-text flex items-center justify-center text-sm sm:text-base font-semibold" aria-label={`Quantity ${item.quantity}`}>{item.quantity}×</span>
+                      <span className="absolute -bottom-1 -right-1 min-w-6 h-6 sm:min-w-8 sm:h-8 px-1 rounded-pos-control border border-pos-control bg-pos-surface text-pos-text flex items-center justify-center text-sm sm:text-base font-semibold" aria-label={`Quantity ${item.quantity}`}>{item.quantity}×</span>
                     </div>
                     <div className="min-w-0 flex-1">
                       <h2 className="text-lg sm:text-2xl font-semibold leading-snug [overflow-wrap:anywhere]">{item.product.name}</h2>
@@ -171,7 +171,7 @@ export const CustomerDisplayWindow: React.FC = () => {
             </section>
             <aside aria-label="Order total" className="pos-panel p-6 sm:p-8 lg:sticky lg:top-8">
               <p className="text-base text-pos-secondary">Total to pay</p>
-              <p className="mt-3 text-4xl xl:text-5xl font-bold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatPKR(displayState.totalPaisa)}</p>
+              <p className="mt-3 text-4xl xl:text-5xl font-semibold tracking-tight tabular-nums [overflow-wrap:anywhere]">{formatPKR(displayState.totalPaisa)}</p>
               <dl className="mt-6 border-t border-pos-border pt-5 space-y-3 text-base">
                 <div className="flex justify-between gap-4"><dt className="text-pos-secondary">Subtotal</dt><dd className="tabular-nums">{formatPKR(displayState.subtotalPaisa)}</dd></div>
                 {displayState.taxPaisa > 0 && <div className="flex justify-between gap-4"><dt className="text-pos-secondary">Tax</dt><dd className="tabular-nums">{formatPKR(displayState.taxPaisa)}</dd></div>}
@@ -182,11 +182,11 @@ export const CustomerDisplayWindow: React.FC = () => {
         ) : lastOrder ? (
           <section role="status" aria-live="polite" className="customer-confirmation min-h-[calc(100dvh-12rem)] flex flex-col items-center justify-center text-center max-w-3xl mx-auto py-10">
             <StatusIcon className={`w-12 h-12 mb-6 ${confirmed ? 'text-pos-success-text' : rejected ? 'text-pos-danger-text' : 'text-pos-warning-text'}`} aria-hidden="true" />
-            <h1 className="text-4xl sm:text-5xl font-bold tracking-tight">{confirmed ? 'Thank you!' : draft ? 'Review your order' : rejected ? 'Please speak to our cashier' : 'Confirming your order'}</h1>
+            <h1 className="text-4xl sm:text-5xl font-semibold tracking-tight">{confirmed ? 'Thank you!' : draft ? 'Review your order' : rejected ? 'Please speak to our cashier' : 'Confirming your order'}</h1>
             {confirmed ? (
               <>
                 <p className="mt-6 text-lg text-pos-secondary">Your pickup token</p>
-                <p className="mt-2 text-7xl sm:text-8xl font-bold tracking-tight text-pos-accent">#{lastOrder.tokenNumber}</p>
+                <p className="mt-2 text-7xl sm:text-8xl font-semibold tracking-tight text-pos-accent">#{lastOrder.tokenNumber}</p>
                 <p className="mt-6 text-lg sm:text-xl text-pos-secondary">Keep your receipt handy. Please collect your order when your token is called.</p>
               </>
             ) : (

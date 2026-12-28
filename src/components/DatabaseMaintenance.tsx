@@ -1,11 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { MaintenanceApi, BackupFile, RestorePreview } from '../services/maintenanceApi';
-import { Dialog } from './ui/Dialog';
+import { Dialog, DialogHeader, dialogBody, dialogFooter } from './ui/Dialog';
 import { buttonClasses } from './ui/Button';
 import { fieldClasses } from './ui/Field';
+import { SettingsSection } from './ui/SettingsSection';
+import { alertClasses } from './ui/Alert';
 
 const button = buttonClasses({ variant: 'outline' });
-const primaryButton = buttonClasses();
 const destructiveButton = buttonClasses({ variant: 'destructive' });
 const input = fieldClasses({ className: 'mt-1 w-full' });
 export function DatabaseMaintenance() {
@@ -36,15 +37,10 @@ export function DatabaseMaintenance() {
     if (preview) void MaintenanceApi.discard(preview.token).catch(() => { /* expires automatically if the server is unavailable */ });
     closePreview();
   };
-  return <section aria-labelledby="database-backup-title" className="pos-panel p-5 space-y-4">
-    <div>
-      <h2 id="database-backup-title" className="text-sm font-bold">Database backup and restore</h2>
-      <p className="mt-1 text-sm text-pos-secondary">Back up saved sales, payments, stock, menu, staff and settings from the server.</p>
-      <p className="mt-1 text-xs text-pos-secondary">Unsynced browser orders and external image files are separate. Backups contain private staff and business data. Download a copy to another drive.</p>
-      <p className="mt-1 text-xs text-pos-secondary">Supports this POS database version, up to 64 MB.</p>
-    </div>
-    <div className="flex flex-wrap gap-3">
-      <button type="button" disabled={busy} className={primaryButton} onClick={() => void run(async () => {
+  return <SettingsSection title="Backup and restore" titleId="database-backup-title" description="Copies all sales, stock, menu, staff and settings from the server.">
+    <p className="text-sm text-pos-muted">Backups hold private staff and business data, so keep a copy on another drive. Unsynced orders and linked images are not included. Files up to 64 MB can be restored.</p>
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={busy} className={button} onClick={() => void run(async () => {
         const backup = await MaintenanceApi.create();
         setDirectory(backup.directory);
         setNotice(`Backup saved on server: ${backup.filename}. Download it below.`);
@@ -60,11 +56,11 @@ export function DatabaseMaintenance() {
     {directory && <p className="break-all text-sm text-pos-secondary">Server backup folder <code className="font-mono text-pos-text">{directory}</code></p>}
     <div>
       <a href="/menu-data-template.json" download className={button}>Download menu data template</a>
-      <p className="mt-2 text-xs text-pos-secondary">Fill in categories and products for data mapping. Amounts use paisa (100 paisa = Rs. 1). The template is separate from database restore.</p>
+      <p className="mt-1.5 text-xs text-pos-muted">Fill in categories and products for data mapping. Amounts use paisa (100 paisa = Rs. 1). The template is separate from database restore.</p>
     </div>
     {busy && !preview && <p role="status" className="text-sm">Checking and saving database files…</p>}
-    {notice && <p role="status" className="text-sm text-pos-success-text">{notice}</p>}
-    {error && !preview && <p role="alert" className="text-sm text-pos-danger-text">{error}</p>}
+    {notice && <p role="status" className={alertClasses('success')}>{notice}</p>}
+    {error && !preview && <p role="alert" className={alertClasses('danger')}>{error}</p>}
     {files.length > 0 && <div tabIndex={0} role="region" aria-label="Saved database backups" className="max-h-64 overflow-auto">
       <ul className="divide-y divide-pos-divider">
         {files.map(file => <li key={file.filename} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -75,14 +71,14 @@ export function DatabaseMaintenance() {
       </ul>
     </div>}
     {preview && <Dialog size="xl" label="Restore database backup" busy={busy} onClose={cancelPreview}>
-      <h2 className="shrink-0 border-b border-pos-divider p-4 font-bold">Restore database backup</h2>
+      <DialogHeader title="Restore database backup" />
       <form className="flex min-h-0 flex-col" onSubmit={event => { event.preventDefault(); void run(async () => { await MaintenanceApi.restore(preview, password, confirmation); closePreview(); }); }}>
-        <div className="min-h-0 space-y-4 overflow-y-auto p-4">
+        <div className={`${dialogBody} space-y-4`}>
           <p className="text-sm">This replaces server data with the selected backup. Later sales will be kept in an automatic safety backup. Issued token numbers will not be reused.</p>
           <p className="text-sm">Stop checkout on all terminals first. Everyone will be signed out. Recovery copies on other devices will need administrator review.</p>
-          <table className="w-full text-left text-sm"><caption className="sr-only">Current and backup record counts</caption>
+          <table className="pos-table"><caption className="sr-only">Current and backup record counts</caption>
             <thead><tr><th scope="col">Records</th><th scope="col">Current</th><th scope="col">Backup</th></tr></thead>
-            <tbody>{['orders', 'payments', 'products', 'users'].map(key => <tr key={key}><th scope="row" className="py-1 font-normal capitalize">{key}</th><td>{preview.current.counts[key]}</td><td>{preview.backup.counts[key]}</td></tr>)}</tbody>
+            <tbody>{['orders', 'payments', 'products', 'users'].map(key => <tr key={key}><th scope="row" className="px-4 py-2 font-normal capitalize">{key}</th><td>{preview.current.counts[key]}</td><td>{preview.backup.counts[key]}</td></tr>)}</tbody>
           </table>
           <p className="text-sm">After restore, sign in with a password from the backup. Administrator usernames: <strong>{preview.backup.administrators.map(admin => admin.username).join(', ')}</strong>.</p>
           <p className="break-all text-xs text-pos-secondary">File SHA-256: {preview.sha256}</p>
@@ -90,13 +86,13 @@ export function DatabaseMaintenance() {
             <input id="restore-password" type="password" autoComplete="current-password" required disabled={busy} className={input} value={password} onChange={event => setPassword(event.target.value)} /></label>
           <label className="block text-sm" htmlFor="restore-confirmation">Type RESTORE to replace server data
             <input id="restore-confirmation" required disabled={busy} className={input} value={confirmation} onChange={event => setConfirmation(event.target.value)} /></label>
-          {error && <p role="alert" className="text-sm text-pos-danger-text">{error}</p>}
+          {error && <p role="alert" className={alertClasses('danger')}>{error}</p>}
         </div>
-        <div className="flex shrink-0 justify-end gap-3 border-t border-pos-divider p-4">
+        <div className={dialogFooter}>
           <button type="button" className={button} disabled={busy} onClick={cancelPreview}>Cancel restore</button>
           <button type="submit" disabled={busy || confirmation !== 'RESTORE' || !password} className={destructiveButton}>{busy ? 'Restoring…' : 'Restore database'}</button>
         </div>
       </form>
     </Dialog>}
-  </section>;
+  </SettingsSection>;
 }

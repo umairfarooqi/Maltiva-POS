@@ -1,15 +1,6 @@
 import { rupeeText } from '../shared/money';
 import React, { useState } from 'react';
-import {
-  TrendingUp,
-  Download,
-  Printer,
-  DollarSign,
-  Package,
-  Calendar,
-  Layers,
-  ArrowUpRight,
-} from 'lucide-react';
+import { Download, Printer } from 'lucide-react';
 import { Order, OrderItem, Product, Category, UserRole } from '../types/pos';
 import { dateRange } from '../utils/dateRange';
 import { matchesReportPayment, reportActivity, reportPaymentMethod, reportPaymentMethods, type ReportPaymentFilter } from '../utils/reportActivity';
@@ -18,6 +9,9 @@ import { formatPKR } from '../utils/formatCurrency';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { Input, Select } from './ui/Field';
+import { alertClasses } from './ui/Alert';
+import { EmptyState, Page, PageHeader, PanelHeader, StatStrip } from './ui/Page';
+import { cleanLabel } from '../utils/cleanLabel';
 
 interface ProfitLossViewProps {
   orders: Order[];
@@ -48,19 +42,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
 
   if (userRole !== 'admin') {
     return (
-      <div className="flex-1 flex items-center justify-center p-8 bg-pos-canvas">
-        <div className="pos-panel max-w-md w-full p-6 text-center">
-          <div className="w-12 h-12 rounded-md bg-pos-danger-bg text-pos-danger-text flex items-center justify-center mx-auto mb-4">
-            <TrendingUp className="w-6 h-6" />
-          </div>
-          <h2 className="text-base font-bold text-pos-text mb-1">
-            Admin Access Required
-          </h2>
-          <p className="text-xs text-pos-muted">
-            The Profit & Loss statement contains confidential raw material costs and business net margins, restricted exclusively to Admin.
-          </p>
-        </div>
-      </div>
+      <Page><EmptyState title="Admin access required">Profit and loss shows food costs and margins, so only an admin can open it.</EmptyState></Page>
     );
   }
 
@@ -170,250 +152,134 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
   };
 
   return (
-    <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 select-none bg-pos-canvas">
+    <Page className="select-none">
+      <PageHeader title="Profit & Loss" description="Sales without tax, food cost and gross profit.">
+        <Button variant="outline" onClick={() => window.print()}>
+          <Printer className="size-4" aria-hidden="true" />
+          <span>Print report</span>
+        </Button>
+        <Button variant="outline" onClick={handleExportCSV}>
+          <Download className="size-4" aria-hidden="true" />
+          <span>Download for Excel</span>
+        </Button>
+      </PageHeader>
+
       {orders.some(order => order.persistenceState === 'saved' && order.profitIncomplete) &&
-        <p role="status" className="text-sm text-pos-warning-text">Some historical sales have missing cost snapshots and are excluded from profit calculations.</p>}
-      {/* Top Banner */}
-      <div className="pos-panel flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="text-xs font-bold uppercase px-2 py-0.5 rounded bg-pos-selected text-pos-accent">
-              Admin Confidential
-            </span>
-            <span className="text-xs text-pos-muted">
-              {[storeName, address].filter(Boolean).join(' • ')}
-            </span>
-          </div>
-          <h1 className="text-xl sm:text-2xl font-bold text-pos-text tracking-tight">
-            Profit & Loss Audit
-          </h1>
-          <p className="text-xs text-pos-muted mt-0.5">
-            Sales, raw material cost, and gross margin for the selected period.
-          </p>
-        </div>
+        <p role="status" className={alertClasses('warning')}>Some historical sales have missing cost snapshots and are excluded from profit calculations.</p>}
 
-        <div className="flex items-center gap-2 self-start md:self-auto">
-          <Button variant="outline" size="compact"
-            onClick={() => window.print()}
-          >
-            <Printer className="w-3.5 h-3.5 text-pos-muted" />
-            <span>Print Report</span>
-          </Button>
-
-          <Button variant="primary" size="compact"
-            onClick={handleExportCSV}
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </Button>
-        </div>
-      </div>
-
-      {/* Date Filter & Category Selection */}
-      <div className="pos-panel p-3 flex flex-wrap items-center justify-between gap-3">
-        {/* Date Filters */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-xs font-bold text-pos-muted mr-1 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Period:</span>
-          </span>
-
-          <SegmentedControl
-            label="Period"
-            wrap
-            value={dateFilter}
-            onChange={setDateFilter}
-            options={[
-              { value: 'today', label: 'Today' },
-              { value: 'yesterday', label: 'Yesterday' },
-              { value: 'week', label: 'Last 7 Days' },
-              { value: 'custom', label: 'Custom Dates' },
-              { value: 'month', label: 'This Month' },
-              { value: 'all', label: 'All Orders' },
-            ] as const}
-          />
-        </div>
-
-        {/* Category Filter */}
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-pos-muted">Category:</span>
-          <Select size="compact" aria-label="Profit category filter"
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SegmentedControl
+          label="Date range"
+          wrap
+          value={dateFilter}
+          onChange={setDateFilter}
+          options={[
+            { value: 'today', label: 'Today' },
+            { value: 'yesterday', label: 'Yesterday' },
+            { value: 'week', label: 'Last 7 days' },
+            { value: 'month', label: 'This month' },
+            { value: 'all', label: 'All time' },
+            { value: 'custom', label: 'Custom' },
+          ] as const}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="Profit category filter" className="w-52"
             value={selectedCategoryId}
             onChange={e => setSelectedCategoryId(e.target.value)}
           >
-            <option value="all">All Categories & Deals</option>
-            {categories.map(c => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
+            <option value="all">All categories</option>
+            {categories.filter(c => c.id !== 'cat-all').map(c => (
+              <option key={c.id} value={c.id}>{cleanLabel(c.name)}</option>
             ))}
+          </Select>
+          <Select aria-label="Profit payment filter" className="w-40" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value as ReportPaymentFilter)}>
+            <option value="all">All payments</option>
+            <option value="cash">Cash</option>
+            <option value="card">Card</option>
+            <option value="scan">Scan</option>
+            <option value="other">Other</option>
           </Select>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 text-sm text-pos-secondary">
-        <label>Payment <Select size="compact" aria-label="Profit payment filter" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value as ReportPaymentFilter)} ><option value="all">All Modes</option><option value="cash">Cash</option><option value="card">Card</option><option value="scan">Scan</option><option value="other">Other / Legacy</option></Select></label>
-        {dateFilter === 'custom' && <><label>Start date <Input size="compact" type="date" aria-label="Profit start date" max={range.today} value={customStartDate} onChange={e => setCustomStartDate(e.target.value)} /></label><label>End date <Input size="compact" type="date" aria-label="Profit end date" max={range.today} value={customEndDate} onChange={e => setCustomEndDate(e.target.value)} /></label></>}
-        {range.error && <p role="alert" className="text-pos-danger-text">{range.error}</p>}
-      </div>
-      <div id="profit-loss-print-area" className="space-y-6">
-        <div aria-label="Revenue by payment method" className="flex flex-wrap gap-5 text-sm text-pos-secondary">
-          <span>Revenue excluding tax:</span>
-          {reportPaymentMethods.map(method => <p key={method}><span className="capitalize">{method}</span>: <strong>{formatPKR(revenueByMethod[method])}</strong></p>)}
-        </div>
-        <div className="hidden print:block border-b border-pos-control pb-4">
-          <h1 className="text-2xl font-bold text-pos-text">Profit &amp; Loss Audit</h1>
-          <p className="text-sm text-pos-secondary">
-            {[storeName, address].filter(Boolean).join(' • ')}
-          </p>
-        </div>
-
-        {/* Primary KPI Metrics Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Selling Revenue */}
-        <div className="pos-panel p-4 space-y-1.5">
-          <span className="text-xs font-bold text-pos-secondary uppercase tracking-normal block">
-            Customer Selling Revenue
-          </span>
-          <p className="text-2xl font-bold text-pos-text tabular-nums tracking-tight">
-            {formatPKR(totalRevenue)}
-          </p>
-          <p className="text-xs text-pos-muted">
-            Revenue excluding tax across {orderCount} orders
-          </p>
-        </div>
-
-        {/* Total Raw Material Cost */}
-        <div className="pos-panel p-4 space-y-1.5">
-          <span className="text-xs font-bold text-pos-secondary uppercase tracking-normal block">
-            Raw Material Food Cost
-          </span>
-          <p className="text-2xl font-bold text-pos-danger-text tabular-nums tracking-tight">
-            {formatPKR(totalRawCost)}
-          </p>
-          <p className="text-xs text-pos-muted">
-            Raw ingredient expense to prepare items
-          </p>
-        </div>
-
-        {/* Net Gross Profit */}
-        <div className="pos-panel p-4 space-y-1.5">
-          <span className="text-xs font-bold text-pos-accent uppercase tracking-normal block">
-            Net Gross Profit (PKR)
-          </span>
-          <p className="text-2xl font-bold text-pos-accent tabular-nums tracking-tight">
-            {formatPKR(totalGrossProfit)}
-          </p>
-          <p className="text-xs text-pos-muted">
-            Revenue minus raw material costs
-          </p>
-        </div>
-
-        {/* Profit Margin % */}
-        <div className="pos-panel p-4 space-y-1.5">
-          <span className="text-xs font-bold text-pos-secondary uppercase tracking-normal block">
-            Overall Profit Margin
-          </span>
-          <p className="text-2xl font-bold text-pos-text tabular-nums tracking-tight">
-            {overallMarginPercent.toFixed(1)}%
-          </p>
-          <p className="text-xs text-pos-muted">
-            Effective gross margin on takeaway menu
-          </p>
-        </div>
-        </div>
-
-        {/* Itemized Profit & Loss Table */}
-        <div className="pos-panel overflow-hidden">
-        <div className="p-4 border-b border-pos-border flex items-center justify-between">
+      {dateFilter === 'custom' && (
+        <div className="flex flex-wrap items-end gap-3">
           <div>
-            <h2 className="text-sm font-bold text-pos-text">
-              Itemized Profit Margin Breakdown
-            </h2>
-            <p className="text-xs text-pos-muted mt-0.5">
-              Exact raw material cost, selling price, and net profit per item sold
-            </p>
+            <label htmlFor="profit-start-date" className="pos-label">From date</label>
+            <Input id="profit-start-date" type="date" aria-label="Profit start date" max={range.today} value={customStartDate} onChange={e => setCustomStartDate(e.target.value)} />
           </div>
-          <span className="text-xs font-bold text-pos-muted tabular-nums">
-            {itemsList.length} menu items sold
-          </span>
+          <div>
+            <label htmlFor="profit-end-date" className="pos-label">To date</label>
+            <Input id="profit-end-date" type="date" aria-label="Profit end date" max={range.today} value={customEndDate} onChange={e => setCustomEndDate(e.target.value)} />
+          </div>
+          {range.error && <p role="alert" className="flex min-h-pos-touch items-center text-sm text-pos-danger-text">{range.error}</p>}
+        </div>
+      )}
+
+      <div id="profit-loss-print-area" className="space-y-5">
+        <div className="hidden print:block border-b border-pos-control pb-4">
+          <h1 className="text-2xl font-semibold text-pos-text">Profit &amp; Loss</h1>
+          <p className="text-sm text-pos-secondary">{[storeName, address].filter(Boolean).join(', ')}</p>
         </div>
 
-        {itemsList.length === 0 ? (
-          <div className="py-12 text-center text-pos-muted text-xs">
-            No sales recorded in the selected period.
-          </div>
-        ) : (
-          <div tabIndex={0} role="region" aria-label="Profit breakdown table" className="overflow-x-auto">
-            <table className="w-full text-xs text-left">
-              <thead className="bg-pos-inset border-b border-pos-divider text-pos-muted font-semibold uppercase text-xs">
-                <tr>
-                  <th className="p-4">Dish / Deal Name</th>
-                  <th className="p-4">Category</th>
-                  <th className="p-4 text-center">Net Units Sold</th>
-                  <th className="p-4 text-right">Raw Cost (PKR)</th>
-                  <th className="p-4 text-right">Selling Price (PKR)</th>
-                  <th className="p-4 text-right">Profit / Unit</th>
-                  <th className="p-4 text-right">Total Revenue</th>
-                  <th className="p-4 text-right">Total Raw Cost</th>
-                  <th className="p-4 text-right">Net Profit</th>
-                  <th className="p-4 text-center">Margin %</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-pos-divider">
-                {itemsList.map(item => {
-                  const unitProfit = item.avgSellingPrice - item.avgCostPrice;
-                  return (
-                    <tr key={item.productId} className="hover:bg-pos-inset/70 transition">
-                      <td className="p-4 font-bold text-pos-text">
-                        {item.productName}
-                      </td>
-                      <td className="p-4 text-pos-muted">
-                        {item.categoryName}
-                      </td>
-                      <td className="p-4 text-center font-bold tabular-nums">
-                        {item.quantity}
-                      </td>
-                      <td className="p-4 text-right tabular-nums text-pos-danger-text font-semibold">
-                        {formatPKR(item.avgCostPrice)}
-                      </td>
-                      <td className="p-4 text-right tabular-nums text-pos-text font-semibold">
-                        {formatPKR(item.avgSellingPrice)}
-                      </td>
-                      <td className="p-4 text-right tabular-nums font-bold text-pos-accent">
-                        {unitProfit > 0 ? '+' : ''}{formatPKR(unitProfit)}
-                      </td>
-                      <td className="p-4 text-right tabular-nums font-bold text-pos-text">
-                        {formatPKR(item.totalRevenue)}
-                      </td>
-                      <td className="p-4 text-right tabular-nums text-pos-danger-text">
-                        {formatPKR(item.totalCostPaisa)}
-                      </td>
-                      <td className="p-4 text-right tabular-nums font-bold text-pos-accent">
-                        {formatPKR(item.grossProfit)}
-                      </td>
-                      <td className="p-4 text-center">
-                        <span
-                          className={`px-2 py-0.5 rounded text-xs font-bold ${
-                            item.profitMarginPercent >= 50
-                              ? 'bg-pos-success-bg text-pos-success-text'
-                              : item.profitMarginPercent >= 30
-                              ? 'bg-pos-info-bg text-pos-info-text'
-                              : 'bg-pos-warning-bg text-pos-warning-text'
-                          }`}
-                        >
-                          {item.profitMarginPercent.toFixed(1)}%
-                        </span>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        </div>
+        <StatStrip stats={[
+          { label: 'Gross profit', value: formatPKR(totalGrossProfit), note: 'Sales without tax, less food cost' },
+          { label: 'Sales without tax', value: formatPKR(totalRevenue), note: `${orderCount} ${orderCount === 1 ? 'order' : 'orders'}` },
+          { label: 'Food cost', value: formatPKR(totalRawCost) },
+          { label: 'Margin', value: `${overallMarginPercent.toFixed(1)}%` },
+        ]} />
+
+        <section aria-labelledby="profit-items-title" className="pos-panel overflow-hidden">
+          <PanelHeader title={`Dishes sold (${itemsList.length})`} titleId="profit-items-title">
+            <div aria-label="Revenue by payment method" role="group" className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-pos-muted">
+              {reportPaymentMethods.map(method => <p key={method}><span className="capitalize">{method}</span> <span className="font-medium tabular-nums text-pos-text">{formatPKR(revenueByMethod[method])}</span></p>)}
+            </div>
+          </PanelHeader>
+
+          {itemsList.length === 0 ? (
+            <EmptyState title="No sales in this period">Choose another date range, category or payment method.</EmptyState>
+          ) : (
+            <div tabIndex={0} role="region" aria-label="Profit breakdown table" className="relative overflow-x-auto">
+              <table className="pos-table">
+                <thead>
+                  <tr>
+                    <th>Dish or deal</th>
+                    <th className="text-right!">Sold</th>
+                    <th className="text-right!">Unit cost</th>
+                    <th className="text-right!">Unit price</th>
+                    <th className="text-right!">Unit profit</th>
+                    <th className="text-right!">Sales</th>
+                    <th className="text-right!">Cost</th>
+                    <th className="text-right!">Profit</th>
+                    <th className="text-right!">Margin</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {itemsList.map(item => {
+                    const unitProfit = item.avgSellingPrice - item.avgCostPrice;
+                    return (
+                      <tr key={item.productId}>
+                        <td>
+                          <div className="font-medium text-pos-text">{item.productName}</div>
+                          <div className="text-xs text-pos-muted">{cleanLabel(item.categoryName)}</div>
+                        </td>
+                        <td className="text-right text-pos-secondary">{item.quantity}</td>
+                        <td className="whitespace-nowrap text-right text-pos-secondary">{formatPKR(item.avgCostPrice)}</td>
+                        <td className="whitespace-nowrap text-right text-pos-secondary">{formatPKR(item.avgSellingPrice)}</td>
+                        <td className="whitespace-nowrap text-right text-pos-secondary">{formatPKR(unitProfit)}</td>
+                        <td className="whitespace-nowrap text-right text-pos-secondary">{formatPKR(item.totalRevenue)}</td>
+                        <td className="whitespace-nowrap text-right text-pos-secondary">{formatPKR(item.totalCostPaisa)}</td>
+                        <td className={`whitespace-nowrap text-right font-semibold ${item.grossProfit < 0 ? 'text-pos-danger-text' : 'text-pos-text'}`}>{formatPKR(item.grossProfit)}</td>
+                        <td className={`text-right ${item.profitMarginPercent < 30 ? 'text-pos-warning-text' : 'text-pos-secondary'}`}>{item.profitMarginPercent.toFixed(1)}%</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
       </div>
-    </div>
+    </Page>
   );
 };

@@ -7,6 +7,8 @@ import { DEFAULT_STORE_TIME_ZONE, formatReceiptDateTime } from '../utils/receipt
 import { Badge } from './ui/Badge';
 import { buttonClasses } from './ui/Button';
 import { fieldClasses } from './ui/Field';
+import { alertClasses } from './ui/Alert';
+import { EmptyState, Page, PageHeader } from './ui/Page';
 
 const control = fieldClasses();
 const action = buttonClasses({ variant: 'outline' });
@@ -62,41 +64,48 @@ export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenRe
     } catch (error) { if (current.id === request.current && !current.abort.signal.aborted) setError((error as Error).message || 'Could not open receipt. Retry when the POS server is available.'); }
     finally { if (current.id === request.current) setBusy(false); }
   };
-  return <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pos-canvas" aria-labelledby="receipts-title">
-    <div className="shrink-0 border-b border-pos-divider p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2"><h1 id="receipts-title" className="text-lg font-bold">Receipts</h1>
-        <button type="button" className={action} onClick={onBack}>Back to order</button></div>
-      <p className="mt-1 text-sm text-pos-secondary">Open a saved receipt to reprint it or record a return.</p>
-    </div>
-    <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 space-y-4" tabIndex={0} role="region" aria-label="Receipt search and results">
+  return <Page>
+    <PageHeader title="Receipts" titleId="receipts-title" description="Reprint, correct or refund a saved order.">
+      <button type="button" className={buttonClasses({ variant: 'ghost' })} onClick={onBack}>Back to order</button>
+    </PageHeader>
+    <section className="space-y-5" aria-labelledby="receipts-title">
       <form onSubmit={event => { event.preventDefault(); void load(filters); }} className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm" htmlFor="receipt-from">From business date<input id="receipt-from" type="date" max={today || undefined} className={control} value={filters.from || ''} onChange={event => change('from', event.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="receipt-to">To business date<input id="receipt-to" type="date" max={today || undefined} className={control} value={filters.to || ''} onChange={event => change('to', event.target.value)} /></label>
-        <label className="flex min-w-0 flex-col gap-1 text-sm" htmlFor="receipt-reference">Order reference<input id="receipt-reference" type="text" placeholder="e.g. 0001" maxLength={200} className={control} value={filters.reference || ''} onChange={event => change('reference', event.target.value)} /></label>
-        <label className="flex flex-col gap-1 text-sm" htmlFor="receipt-token">Token<input id="receipt-token" type="text" inputMode="numeric" maxLength={16} className={`${control} w-28`} value={filters.token || ''} onChange={event => change('token', event.target.value)} /></label>
-        <button type="submit" disabled={busy} className={buttonClasses()}>Search receipts</button>
-        {Object.values(filters).some(value => value.trim()) && <button type="button" className={action} onClick={clear}>Clear filters</button>}
+        <div><label className="pos-label" htmlFor="receipt-reference">Order number</label><input id="receipt-reference" type="text" placeholder="e.g. 0001" maxLength={200} className={`${control} w-40`} value={filters.reference || ''} onChange={event => change('reference', event.target.value)} /></div>
+        <div><label className="pos-label" htmlFor="receipt-token">Token</label><input id="receipt-token" type="text" inputMode="numeric" maxLength={16} className={`${control} w-24`} value={filters.token || ''} onChange={event => change('token', event.target.value)} /></div>
+        <div><label className="pos-label" htmlFor="receipt-from">From date</label><input id="receipt-from" type="date" max={today || undefined} className={control} value={filters.from || ''} onChange={event => change('from', event.target.value)} /></div>
+        <div><label className="pos-label" htmlFor="receipt-to">To date</label><input id="receipt-to" type="date" max={today || undefined} className={control} value={filters.to || ''} onChange={event => change('to', event.target.value)} /></div>
+        <button type="submit" disabled={busy} className={buttonClasses({ variant: 'secondary' })}>Search receipts</button>
+        {Object.values(filters).some(value => value.trim()) && <button type="button" className={buttonClasses({ variant: 'ghost' })} onClick={clear}>Clear filters</button>}
       </form>
-      <p className="text-xs text-pos-secondary">Dates follow the store business day. Blank dates mean today; choose up to 31 days. Enter any part of the order reference to search across all dates. A token needs one business date.</p>
-      {busy && <p role="status">Loading saved receipts…</p>}
-      {error && <div role="alert" className="text-sm text-pos-danger-text">{error} <button type="button" disabled={busy} className={action} onClick={() => retry.current()}>Retry lookup</button></div>}
-      {!busy && searched && !rows.length && !error && <p role="status">No saved receipts found. Check the date, order reference or token.</p>}
-      {rows.length > 0 && <ul className="divide-y divide-pos-divider border-y border-pos-divider">
-        {rows.map(row => <li key={row.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="break-all font-semibold">{row.orderNumber} <span className="text-pos-secondary">· {row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</span></p>
-              {row.status === 'refunded' && <Badge tone="danger">Refunded</Badge>}
-              {(row.correctedPaisa ?? 0) > 0 && <Badge tone="info">Corrected</Badge>}
-              {row.status === 'partially_refunded' && (!row.correctedPaisa || row.correctedPaisa < (row.refundedPaisa ?? 0)) && <Badge tone="warning">Partially Refunded</Badge>}
+      <p className="text-xs text-pos-muted">Shows today when no date is set. An order number searches every date; dates cover up to 31 days, and a token needs a single date.</p>
+      {error && <div role="alert" className={alertClasses('danger', 'flex flex-wrap items-center justify-between gap-3')}>{error} <button type="button" disabled={busy} className={action} onClick={() => retry.current()}>Retry lookup</button></div>}
+      {busy && !rows.length && <p role="status" className="text-sm text-pos-muted">Loading saved receipts…</p>}
+      {!busy && searched && !rows.length && !error && <div role="status" className="pos-panel"><EmptyState title="No saved receipts found">Check the date, order number or token.</EmptyState></div>}
+      {rows.length > 0 && <ul aria-busy={busy} className="pos-panel divide-y divide-pos-divider overflow-hidden">
+        {rows.map(row => {
+          const correctedPaisa = row.correctedPaisa ?? 0;
+          const refundedPaisa = (row.refundedPaisa ?? 0) - correctedPaisa;
+          return <li key={row.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+            <div className="min-w-0 flex-1 basis-40">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm font-semibold text-pos-text">{row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</p>
+                {row.status === 'refunded' && <Badge tone="danger">Refunded</Badge>}
+                {correctedPaisa > 0 && <Badge tone="info">Corrected</Badge>}
+                {row.status === 'partially_refunded' && (!correctedPaisa || refundedPaisa > 0) && <Badge tone="warning">Part refunded</Badge>}
+              </div>
+              <p className="break-all text-xs text-pos-muted">{row.orderNumber}</p>
             </div>
-            <p className="text-sm text-pos-secondary"><time dateTime={row.createdAt}>{formatReceiptDateTime(row.createdAt, zone)}</time> · {row.cashierName}</p>
-            <p className="text-sm">{formatPKR(row.totalPaisa)} · {row.paymentMethod}{(row.correctedPaisa ?? 0) > 0 ? ` · Corrected -${formatPKR(row.correctedPaisa!)}` : ''}{(row.refundedPaisa ?? 0) > (row.correctedPaisa ?? 0) ? ` · Refunded ${formatPKR(row.refundedPaisa! - (row.correctedPaisa ?? 0))}` : ''}</p>
-          </div>
-          <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={() => void open(row.id)}>Open receipt</button>
-        </li>)}
+            <p className="w-44 text-sm text-pos-secondary"><time dateTime={row.createdAt}>{formatReceiptDateTime(row.createdAt, zone)}</time><span className="block text-xs text-pos-muted">{row.cashierName}</span></p>
+            <div className="ml-auto w-40 text-right text-sm tabular-nums">
+              <p><span className="mr-2 text-xs capitalize text-pos-muted">{row.paymentMethod}</span><span className="font-semibold text-pos-text">{formatPKR(row.totalPaisa)}</span></p>
+              {correctedPaisa > 0 && <p className="text-xs text-pos-muted">-{formatPKR(correctedPaisa)} corrected</p>}
+              {refundedPaisa > 0 && <p className="text-xs text-pos-danger-text">-{formatPKR(refundedPaisa)} refunded</p>}
+            </div>
+            <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={() => void open(row.id)}>Open</button>
+          </li>;
+        })}
       </ul>}
       {cursor && <button type="button" className={action} disabled={busy} onClick={() => void load(applied, cursor)}>Older results</button>}
-    </div>
-  </section>;
+    </section>
+  </Page>;
 }

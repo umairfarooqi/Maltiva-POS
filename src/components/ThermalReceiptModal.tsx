@@ -12,6 +12,7 @@ import { prepareReceiptPrint, printReceipt } from '../utils/printReceipt';
 import { Button } from './ui/Button';
 import { Select } from './ui/Field';
 import { SegmentedControl } from './ui/SegmentedControl';
+import { alertClasses } from './ui/Alert';
 
 type ReceiptTab = 'both' | 'customer' | 'kitchen' | 'refund';
 
@@ -150,20 +151,18 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
   };
 
   return (
-    <Dialog size="2xl" label="Receipt preview" onClose={onClose} busy={isPrinting}>
-      {/* Modal Top Bar */}
-      <div className="shrink-0 p-3 border-b border-pos-divider bg-pos-inset/80">
-        <DialogHeader
-          media={<Printer className="size-5 shrink-0 text-pos-accent" aria-hidden="true" />}
-          title="Takeaway Thermal Printer"
-          description={<>{referenceLabel} <span className="break-all">{order.orderNumber}</span> • Token {tokenLabel}</>}
-          onClose={onClose}
-          closeLabel="Close receipt preview"
-          closeDisabled={isPrinting}
-        />
-        {offlineCopy && <p className="mt-2 text-sm text-pos-warning-text">Offline copy. Reopen when the server is available to check for refunds.</p>}
+    <Dialog size="3xl" label="Receipt preview" onClose={onClose} busy={isPrinting}>
+      <DialogHeader
+        title="Receipt"
+        description={<>{referenceLabel} <span className="break-all">{order.orderNumber}</span>, token {tokenLabel}</>}
+        onClose={onClose}
+        closeLabel="Close receipt preview"
+        closeDisabled={isPrinting}
+      />
+      <div className="shrink-0 border-b border-pos-divider px-5 py-3">
+        {offlineCopy && <p className={alertClasses('warning', 'mb-3')}>Offline copy. Reopen when the server is available to check for refunds.</p>}
 
-        <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           {/* Slip Filter Tabs */}
           <SegmentedControl
             label="Slips"
@@ -488,37 +487,33 @@ export const ThermalReceiptModal: React.FC<ThermalReceiptModalProps> = ({
         )}
       </div>
 
-      {printError && <p role="alert" className="px-6 py-2 text-pos-danger-text text-sm">{printError}</p>}
+      {printError && <p role="alert" className={alertClasses('danger', 'mx-5 mt-3 shrink-0')}>{printError}</p>}
 
       {/* Modal Footer Controls */}
-      <div className="shrink-0 p-3 border-t border-pos-divider bg-pos-surface flex flex-wrap items-center justify-between gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-pos-divider px-5 py-3">
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" disabled={isPrinting}
-            onClick={handleCopy}
-          >
-            {copied ? <Check className="w-4 h-4 text-pos-success-text" /> : <Copy className="w-4 h-4" />}
-            <span>{copied ? 'Copied to Clipboard' : 'Copy Text (ESC/POS)'}</span>
-          </Button>
           {canCorrect && (
             <Button variant="outline" disabled={isPrinting} onClick={() => onRequestCorrection!(savedOrder)}>
-              <PencilLine className="w-4 h-4" />
               <span>Correct Order</span>
             </Button>
           )}
           {canRefund && (
             <Button
               type="button"
-              variant="soft-destructive"
+              variant="ghost-destructive"
               disabled={isPrinting}
               onClick={() => onRequestRefund!(savedOrder)}
             >
-              <RotateCcw className="w-4 h-4" />
               <span>Refund / Return</span>
             </Button>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" disabled={isPrinting} onClick={handleCopy}>
+            {copied ? <Check className="size-4" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+            <span>{copied ? 'Copied' : 'Copy text'}</span>
+          </Button>
           <Button variant="outline" disabled={isPrinting}
             onClick={onClose}
           >

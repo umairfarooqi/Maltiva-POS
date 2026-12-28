@@ -23,7 +23,7 @@ describe('cashier receipt search', () => {
     vi.mocked(ReceiptsApi.search).mockResolvedValueOnce({ ...page, nextCursor: 'cursor-A' }).mockResolvedValueOnce({ ...page, receipts: [{ ...summary, id: 'older', orderNumber: '#OLDER' }] });
     const user = userEvent.setup(); render(<ReceiptsView onOpenReceipt={vi.fn()} onBack={vi.fn()} />);
     const older = await screen.findByRole('button', { name: 'Older results' });
-    await user.type(screen.getByLabelText('Order reference'), '123');
+    await user.type(screen.getByLabelText('Order number'), '123');
     expect(screen.getByText('#OLD-RECEIPT')).toBeVisible();
     expect(ReceiptsApi.search).toHaveBeenCalledOnce();
     await user.click(older);
@@ -34,13 +34,13 @@ describe('cashier receipt search', () => {
     let resolve!: (value: typeof page) => void; vi.mocked(ReceiptsApi.search).mockReturnValueOnce(new Promise(done => { resolve = done; }));
     const user = userEvent.setup(); render(<ReceiptsView onOpenReceipt={vi.fn()} onBack={vi.fn()} />);
     const signal = vi.mocked(ReceiptsApi.search).mock.calls[0][2];
-    const reference = screen.getByLabelText('Order reference');
+    const reference = screen.getByLabelText('Order number');
     await user.type(reference, '123');
     expect(signal.aborted).toBe(false);
     await act(async () => resolve(page));
     expect(screen.getByText('#OLD-RECEIPT')).toBeVisible();
     expect(reference).toHaveValue('123');
-    expect(screen.getByLabelText('From business date')).toHaveAttribute('max', page.today);
+    expect(screen.getByLabelText('From date')).toHaveAttribute('max', page.today);
     await user.click(screen.getByRole('button', { name: 'Search receipts' }));
     expect(ReceiptsApi.search).toHaveBeenLastCalledWith({ reference: '123' }, null, expect.any(AbortSignal));
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));

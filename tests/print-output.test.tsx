@@ -127,7 +127,7 @@ describe('print output', () => {
     const printArea = document.querySelector('#profit-loss-print-area');
 
     expect(printArea).toBeInTheDocument();
-    expect(printArea).toHaveTextContent('Customer Selling Revenue');
+    expect(printArea).toHaveTextContent('Sales without tax');
     expect(printArea).toHaveTextContent('Rs. 1,000');
   });
 
@@ -145,6 +145,6 @@ describe('print output', () => {
 
     const printArea = document.querySelector('#profit-loss-print-area');
     expect(printArea).toBeInTheDocument();
-    expect(printArea).toHaveTextContent('Custom Burger Joint • Shop 12, Food Street');
+    expect(printArea).toHaveTextContent('Custom Burger Joint, Shop 12, Food Street');
   });
 });

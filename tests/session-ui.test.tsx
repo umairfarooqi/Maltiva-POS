@@ -41,13 +41,13 @@ describe('verified session gateway', () => {
     await waitFor(() => expect(PosApi.fetchInitialData).toHaveBeenCalledOnce());
     expect(screen.getByRole('button', { name: 'Daily Sales' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Profit & Loss' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
   });
 
   it('blocks cached access when the server is unavailable and supports retry', async () => {
     vi.mocked(PosApi.getSession).mockRejectedValue(new TypeError('Server stopped'));
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(screen.getByText(/Cannot check your session/)).toBeVisible();
     expect(PosApi.fetchInitialData).not.toHaveBeenCalled();
     vi.mocked(PosApi.getSession).mockResolvedValue({ user: admin, expiresAt: Date.now() + 3600000 });
@@ -60,7 +60,7 @@ describe('verified session gateway', () => {
     vi.mocked(PosApi.getSession).mockRestore();
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: 'SESSION_INVALID' }), { status: 401 })));
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(PosStorage.getToken()).toBeNull();
     expect(PosApi.fetchInitialData).not.toHaveBeenCalled();
     expect(PosStorage.getDraft()).toEqual(retained);
@@ -72,7 +72,7 @@ describe('verified session gateway', () => {
     await screen.findByRole('button', { name: 'Daily Sales' });
     const retained = PosStorage.getDraft();
     act(() => endSession('ui-session', 'Session expired. Please sign in again.'));
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Daily Sales' })).not.toBeInTheDocument();
     expect(PosStorage.getDraft()).toEqual(retained);
     expect(JSON.parse(localStorage.getItem('pos_customer_display_state')!).cart).toEqual([]);
@@ -83,12 +83,12 @@ describe('verified session gateway', () => {
     const retained = PosStorage.getDraft();
     localStorage.removeItem('tasty_pos_auth_token');
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'tasty_pos_auth_token', oldValue: 'ui-session', newValue: null })));
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(PosStorage.getDraft()).toEqual(retained);
     vi.mocked(PosApi.getSession).mockResolvedValue({ user: cashier, expiresAt: Date.now() + 3600000 });
     PosStorage.setToken('replacement-token');
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: 'tasty_pos_auth_token', newValue: 'replacement-token' })));
-    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument());
     await waitFor(() => expect(PosApi.fetchInitialData).toHaveBeenCalledTimes(2));
     expect(screen.getByRole('button', { name: 'Daily Sales' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Profit & Loss' })).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ describe('verified session gateway', () => {
     render(<App />);
     act(() => endSession('ui-session'));
     await act(async () => finish({ user: admin, expiresAt: Date.now() + 3600000 }));
-    expect(await screen.findByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(PosApi.fetchInitialData).not.toHaveBeenCalled();
   });
 
@@ -109,9 +109,9 @@ describe('verified session gateway', () => {
     vi.mocked(PosApi.getSession).mockResolvedValue({ user: admin, expiresAt: Date.now() + 1000 });
     render(<App />);
     await act(async () => { await Promise.resolve(); });
-    expect(screen.queryByRole('heading', { name: 'Terminal Login' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(1001); });
-    expect(screen.getByRole('heading', { name: 'Terminal Login' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeVisible();
     expect(screen.getByText(/Your session expired/)).toBeVisible();
     expect(PosStorage.getToken()).toBeNull();
   });

@@ -402,23 +402,19 @@ describe('refund UI, credit note printing, and reports', () => {
       <DashboardView
         orders={[fullyRefundedWaste]}
         products={[]}
-        currentUser={INITIAL_USERS[0]}
-        onNavigateToTab={vi.fn()}
       />,
     );
     expect(screen.getByText('Refunded')).toBeInTheDocument();
-    expect(screen.getByText(/Refunds: -Rs\. 1,980/)).toBeInTheDocument();
+    expect(screen.getByText(/Refunds -Rs\. 1,980/)).toBeInTheDocument();
 
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     dashboard.rerender(<DashboardView
       orders={[{ ...fullyRefundedWaste, createdAt: yesterday.toISOString(), paymentMethod: 'card' }]}
       products={[]}
-      currentUser={INITIAL_USERS[0]}
-      onNavigateToTab={vi.fn()}
     />);
     expect(screen.queryByText('Refunded')).not.toBeInTheDocument();
-    expect(screen.getByText('Cash Drawer').parentElement?.parentElement).toHaveTextContent('Rs. -1,980');
+    expect(screen.getByText('Cash', { selector: 'dt' }).closest('[data-stat]')).toHaveTextContent('Rs. -1,980');
     cleanup();
 
     render(

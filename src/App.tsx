@@ -5,7 +5,9 @@ import { Sidebar, NavTab } from './components/Sidebar';
 import { Header } from './components/Header';
 import { OrderLineView } from './components/OrderLineView';
 import { ReceiptsView } from './components/ReceiptsView';
-import { Dialog } from './components/ui/Dialog';
+import { Check } from 'lucide-react';
+import { ConfirmDialog } from './components/ui/Dialog';
+import { Button } from './components/ui/Button';
 import { CartDrawer } from './components/CartDrawer';
 import { ManageDishesView } from './components/ManageDishesView';
 import { DashboardView } from './components/DashboardView';
@@ -37,7 +39,7 @@ import {
   PaymentMethod,
   SelectedVariationItem,
 } from './types/pos';
-import { alertClasses } from './components/ui/Alert';
+import { alertClasses, noticeClasses } from './components/ui/Alert';
 
 export default function App() {
   // Check if this window was opened as Customer Display for Dual-Screen POS hardware
@@ -102,6 +104,12 @@ export default function App() {
     const attempt = initialDraft?.attempt;
     return attempt?.persistenceState === 'rejected' ? { success: false, state: 'rejected', order: attempt, error: attempt.rejectionReason } : null;
   });
+  // The confirmation is a passing notice; pending and rejected sales stay until they are dealt with.
+  useEffect(() => {
+    if (saleFeedback?.state !== 'saved') return;
+    const timer = setTimeout(() => setSaleFeedback(previous => previous === saleFeedback ? null : previous), 6000);
+    return () => clearTimeout(timer);
+  }, [saleFeedback]);
   const [isProcessingOrder, setIsProcessingOrder] = useState<boolean>(checkoutRecoveryPending.current);
 
   // Modals & Drawers
@@ -982,17 +990,17 @@ export default function App() {
   };
 
   const pendingBadge = (pendingOfflineCount > 0 || recoveryError) ? (
-    <div role="status" aria-label="Pending sales" className="flex items-center justify-between gap-3 border-b border-pos-border bg-pos-surface px-4 py-2 text-sm shrink-0">
+    <div role="status" aria-label="Pending sales" className="flex items-center justify-between gap-3 border-b border-pos-divider bg-pos-warning-bg px-4 py-1.5 text-sm text-pos-warning-text shrink-0">
       <span>{pendingOfflineCount > 0
         ? `${pendingOfflineCount} ${pendingOfflineCount === 1 ? 'order' : 'orders'} waiting to sync`
         : 'Recovery needs attention'}</span>
-      <button type="button" onClick={() => void handleManualSync()} className="font-semibold text-pos-success-text">Retry sync</button>
+      <Button variant="outline" size="compact" onClick={() => void handleManualSync()}>Retry sync</Button>
     </div>
   ) : null;
 
   // IF NOT LOGGED IN: DISPLAY AUTHENTICATION GATEWAY
   if (sessionChecking && !currentUser) {
-    return <div role="status" className="min-h-screen flex items-center justify-center bg-pos-canvas text-pos-text">Checking session...</div>;
+    return <div role="status" className="min-h-screen flex items-center justify-center bg-pos-canvas text-sm text-pos-muted">Checking session…</div>;
   }
   if (!currentUser) {
     return (
@@ -1000,7 +1008,7 @@ export default function App() {
 
         <LoginScreen
           notice={<>{sessionNotice && <div role="status" className="p-3 text-sm text-pos-text">{sessionNotice}
-            {PosStorage.getToken() && <button type="button" onClick={() => { setSessionChecking(true); void verifySession.current(); }} className="ml-3 underline">Retry session check</button>}
+            {PosStorage.getToken() && <Button variant="link" size="inline" className="ml-3" onClick={() => { setSessionChecking(true); void verifySession.current(); }}>Retry session check</Button>}
           </div>}{pendingBadge}</>}
           onLoginSuccess={handleLoginSuccess}
           availableUsers={loginStaff}
@@ -1045,25 +1053,26 @@ export default function App() {
             cartItemCount={cart.reduce((sum, it) => sum + it.quantity, 0)}
           />
 
-          {(pendingOfflineCount > 0 || recoveryError || saleFeedback || orders.some(order => order.persistenceState === 'rejected')) && (
+          {(pendingOfflineCount > 0 || recoveryError || (saleFeedback && saleFeedback.state !== 'saved') || orders.some(order => order.persistenceState === 'rejected')) && (
             <section aria-label="Sale notifications" tabIndex={0} className="shrink-0 max-h-[20dvh] overflow-y-auto">
               {pendingBadge}
-              {recoveryError && <div role="alert" className={alertClasses('warning')}>{recoveryError}</div>}
+              {recoveryError && <div role="alert" className={noticeClasses('warning')}>{recoveryError}</div>}
               {orders.filter(order => order.persistenceState === 'pending' && order.recoveryBlockedReason).map(order => (
-                <div key={`blocked-${order.id}`} role="alert" className={alertClasses('warning')}>
+                <div key={`blocked-${order.id}`} role="alert" className={noticeClasses('warning')}>
                   Pending {order.orderNumber}: {order.recoveryBlockedReason}
                 </div>
               ))}
-              {saleFeedback && (
-                <div role={saleFeedback.state === 'rejected' ? 'alert' : 'status'} aria-label="Sale result" className="bg-pos-inset px-4 py-2 text-sm shrink-0">
-                  {saleFeedback.state === 'saved' ? 'Saved — sale confirmed by the server.' : saleFeedback.state === 'pending'
-                    ? `Pending — ${saleFeedback.error || 'recovery copy stored; waiting for the server.'}` : `Rejected — ${saleFeedback.error}`}
+              {saleFeedback && saleFeedback.state !== 'saved' && (
+                <div role={saleFeedback.state === 'rejected' ? 'alert' : 'status'} aria-label="Sale result"
+                  className={noticeClasses(saleFeedback.state === 'rejected' ? 'danger' : 'warning')}>
+                  <span className="min-w-0 flex-1">{saleFeedback.state === 'pending'
+                    ? `Pending: ${saleFeedback.error || 'recovery copy stored; waiting for the server.'}` : `Rejected: ${saleFeedback.error}`}</span>
                   {saleFeedback.state === 'rejected' && (
                     <>
                       {cart.length
-                        ? <button type="button" disabled={isProcessingOrder} onClick={() => void handlePlaceOrder(saleFeedback.order.cashTenderedPaisa ?? saleFeedback.order.totalPaisa, paymentMethod)} className="ml-3 font-semibold text-pos-success-text">Retry sale</button>
-                        : <button type="button" disabled={isProcessingOrder} onClick={() => handleReviewRejected(saleFeedback.order)} className="ml-3 font-semibold text-pos-success-text">Review rejected sale</button>}
-                      <button type="button" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders([saleFeedback.order])} className="ml-3 font-semibold text-pos-danger-text">Discard</button>
+                        ? <Button variant="outline" size="compact" disabled={isProcessingOrder} onClick={() => void handlePlaceOrder(saleFeedback.order.cashTenderedPaisa ?? saleFeedback.order.totalPaisa, paymentMethod)}>Retry sale</Button>
+                        : <Button variant="outline" size="compact" disabled={isProcessingOrder} onClick={() => handleReviewRejected(saleFeedback.order)}>Review rejected sale</Button>}
+                      <Button variant="ghost" size="compact" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders([saleFeedback.order])}>Discard</Button>
                     </>
                   )}
                 </div>
@@ -1077,17 +1086,16 @@ export default function App() {
                 return (
                   <>
                     {allRejected.length >= 2 && (
-                      <div className="flex items-center justify-between bg-pos-inset px-4 py-1.5 text-xs border-b border-pos-divider">
-                        <span className="font-semibold text-pos-secondary">{allRejected.length} rejected orders</span>
-                        <button type="button" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders(allRejected)} className="font-semibold text-pos-danger-text">Clear all rejected</button>
+                      <div className="flex items-center justify-between bg-pos-inset px-4 py-1.5 text-sm border-b border-pos-divider">
+                        <span className="text-pos-secondary">{allRejected.length} rejected orders</span>
+                        <Button variant="ghost-destructive" size="compact" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders(allRejected)}>Clear all rejected</Button>
                       </div>
                     )}
                     {extraRejected.map(order => (
-                      <div key={order.id} role="alert" className={alertClasses('warning')}>
-                        Rejected {order.orderNumber}: {order.rejectionReason}
-                        <button type="button" disabled={cart.length > 0 || isProcessingOrder} onClick={() => handleReviewRejected(order)} className="ml-3 font-semibold text-pos-success-text">Review rejected order {order.orderNumber}</button>
-                        <button type="button" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders([order])} className="ml-3 font-semibold text-pos-danger-text">Discard</button>
-                        {cart.length > 0 && <span className="ml-2">Finish or clear the current cart to review.</span>}
+                      <div key={order.id} role="alert" className={noticeClasses('danger')}>
+                        <span className="min-w-0 flex-1">Rejected {order.orderNumber}: {order.rejectionReason}{cart.length > 0 && ' Finish or clear the current cart to review.'}</span>
+                        <Button variant="outline" size="compact" disabled={cart.length > 0 || isProcessingOrder} onClick={() => handleReviewRejected(order)} aria-label={`Review rejected order ${order.orderNumber}`}>Review</Button>
+                        <Button variant="ghost" size="compact" disabled={isProcessingOrder} onClick={() => void discardRejectedOrders([order])}>Discard</Button>
                       </div>
                     ))}
                   </>
@@ -1138,7 +1146,7 @@ export default function App() {
             )}
 
             {activeTab === 'receipts' && <ReceiptsView onOpenReceipt={order => openReceipt(order, { copy: 'reprint' })} onBack={() => setActiveTab('order_line')} updatedOrder={receiptPreview?.order} />}
-            {activeTab === 'manage_dishes' && !catalogReady && <div role="status" className="p-4">Loading current menu… <button type="button" onClick={() => void handleManualSync()} className="underline">Retry menu loading</button></div>}
+            {activeTab === 'manage_dishes' && !catalogReady && <div role="status" className="flex items-center gap-3 self-start p-6 text-sm text-pos-muted">Loading current menu… <Button variant="outline" size="compact" onClick={() => void handleManualSync()}>Retry menu loading</Button></div>}
             {activeTab === 'manage_dishes' && catalogReady && (currentUser.role === 'admin' || currentUser.role === 'manager') && (
               <ManageDishesView
                 products={products}
@@ -1154,15 +1162,13 @@ export default function App() {
               />
             )}
 
-            {['dashboard', 'profit_loss'].includes(activeTab) && (!reportReady || reportLoading || reportError) && <div className="min-h-0 flex-1 overflow-auto p-4">
-              {reportError && !reportLoading ? <div role="alert">{reportError} <button type="button" className="min-h-11 border border-pos-control rounded-md px-4 ml-3" onClick={() => setReportRetry(value => value + 1)}>Retry report</button></div> : <p role="status">Loading complete saved sales…</p>}
+            {['dashboard', 'profit_loss'].includes(activeTab) && (!reportReady || reportLoading || reportError) && <div className="min-h-0 flex-1 overflow-auto bg-pos-canvas p-6 text-sm">
+              {reportError && !reportLoading ? <div role="alert" className={alertClasses('danger', 'flex items-center justify-between gap-3')}>{reportError} <Button variant="outline" onClick={() => setReportRetry(value => value + 1)}>Retry report</Button></div> : <p role="status" className="text-pos-muted">Loading complete saved sales…</p>}
             </div>}
             {activeTab === 'dashboard' && reportReady && !reportLoading && !reportError && (
               <DashboardView
                 orders={orders}
                 products={products}
-                currentUser={currentUser}
-                onNavigateToTab={setActiveTab}
                 onSelectOrderPreview={order => openReceipt(order, { copy: 'reprint' })}
                 storeName={printerSettings.storeName}
                 address={printerSettings.address}
@@ -1208,7 +1214,13 @@ export default function App() {
         </div>
       </div>
 
-      {cartError && !variationModalProduct && !isMobileCartOpen && <div role="alert" className={alertClasses('danger', 'fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 max-w-[calc(100vw-2rem)]')}>{cartError}<button type="button" onClick={() => setCartError('')}>Dismiss</button></div>}
+      {cartError && !variationModalProduct && !isMobileCartOpen && <div role="alert" className={alertClasses('danger', 'pos-popover fixed inset-x-4 top-20 z-50 mx-auto flex w-fit max-w-lg items-center gap-3 shadow-pos-popover')}>{cartError}<Button variant="ghost" size="compact" onClick={() => setCartError('')}>Dismiss</Button></div>}
+      {saleFeedback?.state === 'saved' && (
+        <div role="status" aria-label="Sale result" className={alertClasses('success', 'pos-popover fixed inset-x-4 top-4 z-50 mx-auto flex w-fit items-center gap-2 shadow-pos-popover')}>
+          <Check className="size-4 shrink-0" aria-hidden="true" />
+          <span>Saved. Order {saleFeedback.order.orderNumber} is confirmed.</span>
+        </div>
+      )}
       {/* Variation Customizer Modal */}
       {variationModalProduct && (
         <VariationModal
@@ -1283,30 +1295,9 @@ export default function App() {
       )}
 
       {isLogoutConfirmOpen && (
-        <Dialog size="sm" role="alertdialog" label="Log out?" onClose={() => setIsLogoutConfirmOpen(false)} className="p-6">
-          <h2 id="logout-confirm-title" className="mb-2 text-lg font-bold text-pos-text">
-            Log out?
-          </h2>
-          <p id="logout-confirm-description" className="mb-6 text-sm text-pos-secondary">
-            Are you sure you want to log out of this terminal?
-          </p>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setIsLogoutConfirmOpen(false)}
-              className="rounded-md px-4 py-2 text-sm font-semibold text-pos-secondary hover:bg-pos-raised"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={confirmLogout}
-              className="rounded-md bg-pos-danger-hover px-4 py-2 text-sm font-semibold text-pos-danger-action-text hover:bg-pos-danger-hover"
-            >
-              Log out
-            </button>
-          </div>
-        </Dialog>
+        <ConfirmDialog title="Log out?" confirmLabel="Log out" onClose={() => setIsLogoutConfirmOpen(false)} onConfirm={confirmLogout}>
+          Are you sure you want to log out of this terminal?
+        </ConfirmDialog>
       )}
     </div>
   );

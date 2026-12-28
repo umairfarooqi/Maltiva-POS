@@ -25,15 +25,15 @@ export function QuantityStepper({
   const buttonSize = size === 'compact' ? 'icon-compact' : 'icon';
   const icon = size === 'compact' ? 'size-3.5' : 'size-4';
   return (
-    <div className={`inline-flex shrink-0 items-center gap-1 rounded-pos-panel border border-pos-border bg-pos-inset p-0.5 ${className}`.trim()}>
-      <Button variant="secondary" size={buttonSize} disabled={disabled || decrementDisabled} title={decrementTitle}
+    <div className={`inline-flex shrink-0 items-center rounded-pos-control bg-pos-inset ring-1 ring-inset ring-pos-border ${className}`.trim()}>
+      <Button variant="ghost" size={buttonSize} disabled={disabled || decrementDisabled} title={decrementTitle}
         aria-label={decrementLabel} onClick={event => { event.stopPropagation(); onDecrement(); }}>
         <Minus className={icon} aria-hidden="true" />
       </Button>
-      <span className={`min-w-6 text-center font-semibold tabular-nums text-pos-text ${size === 'compact' ? 'text-xs' : 'text-sm'}`} aria-live="polite">
+      <span className={`min-w-7 text-center font-semibold tabular-nums text-pos-text text-sm`} aria-live="polite">
         {value}
       </span>
-      <Button variant={primaryIncrement ? 'primary' : 'secondary'} size={buttonSize} disabled={disabled || incrementDisabled}
+      <Button variant={primaryIncrement ? 'primary' : 'ghost'} size={buttonSize} disabled={disabled || incrementDisabled}
         aria-label={incrementLabel} onClick={event => { event.stopPropagation(); onIncrement(); }}>
         <Plus className={icon} aria-hidden="true" />
       </Button>

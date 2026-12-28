@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dialog } from './ui/Dialog';
+import { Dialog, DialogHeader } from './ui/Dialog';
 import { parseRupees } from '../shared/money';
 import { formatPKR } from '../utils/formatCurrency';
 import { Button } from './ui/Button';
@@ -33,13 +33,10 @@ export function CashKeypad({ totalPaisa, initialValue, busy, onClose, onConfirm 
   }, [value, replace, busy]);
   return (
     <Dialog size="sm" label="Enter cash tendered" busy={busy} onClose={onClose}
-      className="overflow-y-auto! p-4">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">Cash tendered</h2>
-        <Button variant="ghost" type="button" disabled={busy} onClick={onClose}>Cancel</Button>
-      </div>
-      <p className="text-sm text-pos-secondary">Total {formatPKR(totalPaisa)}</p>
-      <output aria-label="Entered cash amount" aria-live="polite" className="block rounded-lg bg-pos-inset p-3 my-2 text-2xl font-semibold tabular-nums">{value || '0'}</output>
+      className="overflow-y-auto!">
+      <DialogHeader title="Cash tendered" description={`Total ${formatPKR(totalPaisa)}`} onClose={onClose} closeLabel="Cancel" closeDisabled={busy} />
+      <div className="px-5 py-4">
+      <output aria-label="Entered cash amount" aria-live="polite" className="mb-3 block rounded-pos-control bg-pos-inset px-4 py-3 text-right text-2xl font-semibold tabular-nums">{value || '0'}</output>
       <Keypad disabled={busy} onPress={press} bottomRow={[{ value: '.' }, { value: '0' }, backspaceKey('Backspace')]} />
       <p role="status" className="min-h-6 mt-2 text-sm text-pos-secondary">
         {valid ? `Change ${formatPKR(paisa! - totalPaisa)}` : 'Enter an amount that covers the total.'}
@@ -48,6 +45,7 @@ export function CashKeypad({ totalPaisa, initialValue, busy, onClose, onConfirm 
         <Button variant="outline" type="button" disabled={busy} onClick={() => press('Clear')}>Clear</Button>
         <Button variant="primary" type="button" disabled={busy || !valid} onClick={() => onConfirm(value)}
           className="flex-1">Use amount</Button>
+      </div>
       </div>
     </Dialog>
   );
