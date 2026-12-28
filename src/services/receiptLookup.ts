@@ -1,8 +1,8 @@
 import type Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
-import { businessDate } from './orderNumbering';
+import { addBusinessDays, businessDate, DEFAULT_STORE_TIME_ZONE, startOfBusinessDay } from '../shared/businessDate';
 import { databaseGeneration } from './databaseGeneration';
-import { DEFAULT_STORE_TIME_ZONE, receiptTimestamp } from '../utils/receiptDateTime';
+import { receiptTimestamp } from '../utils/receiptDateTime';
 type Db = InstanceType<typeof Database>;
 function problem(message: string, status = 400): never { throw Object.assign(new Error(message), { status }); }
 export function initReceiptLookup(db: Db) {
@@ -17,17 +17,6 @@ function text(value: unknown, label: string, maximum = 200): string {
   if (value === undefined) return '';
   if (typeof value !== 'string' || value.length > maximum) problem(`Invalid ${label}.`);
   return value.trim();
-}
-// Find UTC bounds for a store business day, including named zones and DST.
-function startOfDay(date: string, zone: string, cutoff: number) {
-  const center = Date.parse(date);
-  let low = center - 2 * 86400000, high = center + 2 * 86400000;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2000) * 1000;
-    if (businessDate(new Date(middle), zone, cutoff) < date) low = middle + 1000;
-    else high = middle;
-  }
-  return new Date(low).toISOString();
 }
 export function findReceipts(db: Db, query: Record<string, unknown>, now = new Date()) {
   const settings = Object.fromEntries((db.prepare("SELECT key,value FROM settings WHERE key IN ('timezone','day_cutoff_hour')").all() as { key: string; value: string }[]).map(row => [row.key, row.value]));
@@ -59,9 +48,9 @@ export function findReceipts(db: Db, query: Record<string, unknown>, now = new D
   let where = "status != 'cancelled'";
   if (reference) { where += ' AND instr(lower(orderNumber), lower(?)) > 0'; parameters.push(reference); }
   else {
-    const nextDate = new Date(Date.parse(to) + 86400000).toISOString().slice(0, 10);
     where += ' AND ((businessDate>=? AND businessDate<=?) OR (businessDate IS NULL AND julianday(createdAt)>=julianday(?) AND julianday(createdAt)<julianday(?)))';
-    parameters.push(from, to, startOfDay(from, zone, cutoff), startOfDay(nextDate, zone, cutoff));
+    parameters.push(from, to, new Date(startOfBusinessDay(from, zone, cutoff)).toISOString(),
+      new Date(startOfBusinessDay(addBusinessDays(to, 1), zone, cutoff)).toISOString());
     if (token !== null) { where += ' AND tokenNumber=?'; parameters.push(token); }
   }
   if (cursor) { where += ' AND (julianday(createdAt)<? OR (julianday(createdAt)=? AND id<?))'; parameters.push(cursor.time, cursor.time, cursor.id); }

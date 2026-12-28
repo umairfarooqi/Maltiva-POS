@@ -12,6 +12,8 @@ import { ThermalReceiptModal } from '../src/components/ThermalReceiptModal';
 import { SettingsView } from '../src/components/SettingsView';
 import { saleFixture } from './helpers/sale-fixtures';
 import { computeTotals } from '../src/shared/money';
+import { computeRefundPreview } from '../src/shared/refundMath';
+import type { Order, OrderRefund } from '../src/types/pos';
 import { printReceipt } from '../src/utils/printReceipt';
 vi.mock('../src/utils/printReceipt', async importOriginal => ({
   ...await importOriginal<typeof import('../src/utils/printReceipt')>(), printReceipt: vi.fn().mockResolvedValue(undefined),
@@ -65,9 +67,10 @@ afterEach(async () => {
   await PosApi.syncOfflineQueue().catch(() => {});
   vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
-async function checkout() {
+async function checkout(beforeSale?: () => Promise<void>) {
   const user = userEvent.setup(); render(<App />);
   await screen.findByText(INITIAL_PRODUCTS[0].name);
+  await beforeSale?.();
   await user.click(screen.getByText(INITIAL_PRODUCTS[0].name));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Complete Order (Cash)' })).toBeEnabled());
   await user.click(screen.getByRole('button', { name: 'Complete Order (Cash)' }));
@@ -218,7 +221,8 @@ describe('phase 1 cashier decisions', () => {
 
   it('labels a locally saved last receipt when offline and shows an error for a missing server receipt', async () => {
     const user = await checkout();
-    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'), { timeout: 5000 });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
     const transport = globalThis.fetch;
     let offline = false;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
@@ -240,7 +244,8 @@ describe('phase 1 cashier decisions', () => {
 
   it('does not interrupt a new cart with a delayed last receipt', async () => {
     const user = await checkout();
-    await user.click(await screen.findByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'), { timeout: 5000 });
+    await user.click(screen.getByRole('button', { name: 'Done' }));
     const transport = globalThis.fetch;
     let receiptSignal: AbortSignal | null | undefined;
     let resolve!: (response: Response) => void;
@@ -257,6 +262,47 @@ describe('phase 1 cashier decisions', () => {
     await act(async () => resolve(json({ ...committed[0], persistenceState: 'saved' })));
     expect(screen.getByRole('button', { name: 'Complete Order (Cash)' })).toBeEnabled();
     expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
+  }, 15000);
+
+  it('refunds a saved checkout and opens its printable credit note without affecting the next cart', async () => {
+    const user = await checkout();
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'), { timeout: 5000 });
+    const original: Order = { ...committed[0], persistenceState: 'saved' };
+    const transport = globalThis.fetch;
+    const submissions: unknown[] = [];
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url !== `/api/orders/${original.id}/refund`) return transport(url, init);
+      const input = JSON.parse(init!.body as string);
+      submissions.push(input);
+      const totals = computeRefundPreview(original, input.items);
+      const refund: OrderRefund = {
+        ...totals, id: 'counter-refund', orderId: original.id, refundNumber: 'RF-PRINT-1',
+        idempotencyKey: new Headers(init?.headers).get('Idempotency-Key')!,
+        reasonCode: input.reasonCode, payoutMethod: input.payoutMethod, createdAt: new Date().toISOString(),
+        requestedById: original.cashierId, requestedByName: original.cashierName,
+        approvedById: original.cashierId, approvedByName: original.cashierName, approvedByRole: 'admin',
+        items: totals.items.map(item => ({ ...item, id: 'counter-refund-item', refundId: 'counter-refund' })),
+      };
+      const updated: Order = { ...original, status: 'refunded', refunds: [refund], refundCount: 1, refundedPaisa: refund.totalPaisa };
+      committed[0] = updated;
+      return json({ success: true, refund, order: updated }, 201);
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Refund / Return' }));
+    await user.click(screen.getByRole('button', { name: 'Full Remaining Refund' }));
+    await user.selectOptions(screen.getByLabelText('Refund Reason'), 'wrong_item');
+    await user.click(screen.getByRole('button', { name: /Confirm Refund/ }));
+    const creditNote = await screen.findByRole('dialog', { name: 'Receipt preview' });
+    expect(creditNote).toHaveTextContent('RF-PRINT-1');
+    expect(creditNote).toHaveTextContent('Refund Credit Note');
+    await user.click(within(creditNote).getByRole('button', { name: 'Print Refund Slip' }));
+    expect(printReceipt).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('dialog', { name: 'Receipt preview' })).not.toBeInTheDocument();
+    expect(submissions).toEqual([expect.objectContaining({ scope: 'full', reasonCode: 'wrong_item', expectedRefundCount: 0 })]);
+    expect(requests).toHaveLength(1);
+    expect(committed).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: INITIAL_PRODUCTS[0].name }));
+    expect(screen.getByRole('button', { name: 'Complete Order (Cash)' })).toBeEnabled();
   }, 15000);
 
   it('shows an ownership-blocked sale while allowing a new order to be entered', async () => {
@@ -335,7 +381,7 @@ describe('phase 1 cashier decisions', () => {
     const key = requests[0].idempotencyKey;
     outcome = 'rejected';
     await user.click(screen.getByRole('button', { name: 'Retry sync' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Please review this sale'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Please review this sale'), { timeout: 5000 });
     expect(screen.queryByRole('button', { name: 'Close receipt preview' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Review rejected sale' }));
     outcome = 'saved';
@@ -412,13 +458,14 @@ describe('phase 1 cashier decisions', () => {
   }, 15000);
   it('reconciles an uncertain checkout when a sync started earlier finishes afterward', async () => {
     const original = PosApi.loadRecoveryOrders.bind(PosApi);
-    let release!: () => Promise<void>, started!: () => void;
-    const reading = new Promise<void>(resolve => { started = resolve; });
+    let release!: () => Promise<void>;
     vi.spyOn(PosApi, 'loadRecoveryOrders').mockImplementationOnce(() => new Promise(resolve => {
-      started(); release = async () => { resolve(await original()); };
+      release = async () => { resolve(await original()); };
     }));
     const deletion = vi.spyOn(PendingOutbox, 'remove').mockRejectedValue(new Error('Recovery storage interrupted'));
-    await checkout(); await reading;
+    await checkout(async () => {
+      await waitFor(() => expect(release).toBeTypeOf('function'), { timeout: 5000 });
+    });
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Checkout could not finish'));
     expect(screen.getByRole('button', { name: 'Processing...' })).toBeDisabled();
     deletion.mockRestore();
@@ -447,7 +494,9 @@ describe('phase 1 cashier decisions', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Please review this sale'));
     await waitFor(() => expect(screen.queryByText('Cart is empty')).not.toBeInTheDocument());
     outcome = 'saved';
-    await userEvent.click(await screen.findByRole('button', { name: 'Complete Order (Cash)' }));
+    const complete = await screen.findByRole('button', { name: 'Complete Order (Cash)' }, { timeout: 5000 });
+    await waitFor(() => expect(complete).toBeEnabled(), { timeout: 5000 });
+    await userEvent.click(complete);
     await waitFor(() => expect(requests).toHaveLength(2));
     expect(requests[1].idempotencyKey).toBe(key);
     await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'));
@@ -497,12 +546,17 @@ describe('phase 1 cashier decisions', () => {
   });
   it('automatically replays a pending sale when the local server returns, without an internet event', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-    outcome = 'pending'; await checkout();
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Pending'));
+    const recovery = vi.spyOn(PosApi, 'loadRecoveryOrders');
+    outcome = 'pending';
+    await checkout(async () => {
+      await waitFor(() => expect(recovery).toHaveBeenCalled(), { timeout: 5000 });
+      await act(async () => { await recovery.mock.results[0].value; });
+    });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Pending'), { timeout: 5000 });
     const key = requests[0].idempotencyKey;
     outcome = 'saved';
-    await vi.advanceTimersByTimeAsync(5000);
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'));
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'), { timeout: 5000 });
     expect(requests).toHaveLength(2);
     expect(requests[1].idempotencyKey).toBe(key);
     expect(await PendingOutbox.list()).toEqual([]);

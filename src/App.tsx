@@ -393,6 +393,7 @@ export default function App() {
       if (!active || generation !== sessionGeneration.current || !owner.isCurrent()) return;
       if (!data.isOnline) throw new Error('Reports need the local POS server to confirm complete sales. Reconnect and retry.');
       setOrders(data.orders);
+      setPrinterSettings(previous => JSON.stringify(previous) === JSON.stringify(data.printerSettings) ? previous : data.printerSettings);
       setReportReadyKey(key);
     }).catch(error => { if (active && generation === sessionGeneration.current && owner.isCurrent()) setReportError((error as Error).message || 'Could not load complete report data. Retry.'); })
       .finally(() => { if (active && generation === sessionGeneration.current && owner.isCurrent()) setReportLoading(false); });
@@ -1163,6 +1164,7 @@ export default function App() {
                 storeName={printerSettings.storeName}
                 address={printerSettings.address}
                 timeZone={printerSettings.timeZone}
+                dayCutoffHour={printerSettings.dayCutoffHour}
               />
             )}
 
@@ -1174,6 +1176,8 @@ export default function App() {
                 userRole={currentUser.role}
                 storeName={printerSettings.storeName}
                 address={printerSettings.address}
+                timeZone={printerSettings.timeZone}
+                dayCutoffHour={printerSettings.dayCutoffHour}
               />
             )}
 
@@ -1230,10 +1234,19 @@ export default function App() {
 
       {refundTargetOrder && currentUser && (
         <RefundModal
+          key={refundTargetOrder.id}
           order={refundTargetOrder}
           currentUser={currentUser}
           requiredPermission={printerSettings.voidOrderPermission ?? 'manager'}
-          onClose={() => setRefundTargetOrder(null)}
+          onClose={needsFreshReceipt => {
+            setRefundTargetOrder(null);
+            if (needsFreshReceipt) closeReceipt();
+          }}
+          onReceiptRefreshed={order => {
+            setRefundTargetOrder(null);
+            updateSavedReceipt(order);
+            openReceipt(order, { copy: 'reprint' });
+          }}
           onRefunded={({ refund, order: updatedOrder }) => {
             setRefundTargetOrder(null);
             updateSavedReceipt(updatedOrder);

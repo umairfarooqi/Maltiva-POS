@@ -16,7 +16,7 @@ import { assertUnreviewedOwner, checkoutOrigin } from './src/services/checkoutOr
 import { assertSaleGeneration, databaseGeneration, wasDatabaseRestored } from './src/services/databaseGeneration';
 import { DatabaseBackups } from './src/services/databaseBackups';
 import { findReceipts } from './src/services/receiptLookup';
-import { DEFAULT_STORE_TIME_ZONE } from './src/utils/receiptDateTime';
+import { DEFAULT_STORE_TIME_ZONE } from './src/shared/businessDate';
 import db, { initDb } from './src/services/db';
 import {
   INITIAL_CATEGORIES,
@@ -229,6 +229,7 @@ function readPrinterSettings(database: typeof db): PrinterSettings {
     ? settingsMap.voidOrderPermission : 'manager';
   return {
     timeZone: settingsMap.timezone || DEFAULT_STORE_TIME_ZONE,
+    dayCutoffHour: Number(settingsMap.day_cutoff_hour || 0),
     storeName: settingsMap.storeName || 'Maltiva Crust',
     tagline: settingsMap.tagline || '',
     address: settingsMap.address || '',

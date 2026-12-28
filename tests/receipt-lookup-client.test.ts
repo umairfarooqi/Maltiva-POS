@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ReceiptsApi } from '../src/services/receiptsApi';
+import { ReceiptsApi, RefundUnconfirmedError } from '../src/services/receiptsApi';
 import { PosStorage } from '../src/services/storage';
 import { saleFixture } from './helpers/sale-fixtures';
 beforeEach(() => { localStorage.clear(); PosStorage.setToken('receipt-token'); });
@@ -27,4 +27,19 @@ describe('receipt read requests', () => {
       await expect(ReceiptsApi.get('sale-requested', new AbortController().signal)).rejects.toThrow('confirm this saved receipt');
     }
   });
+});
+
+it('treats an unrelated or incomplete successful refund response as unconfirmed', async () => {
+  const order = { ...saleFixture('requested'), persistenceState: 'saved' };
+  const refund = { id: 'known-refund', orderId: order.id, idempotencyKey: 'known-key' };
+  const request = { scope: 'full', payoutMethod: 'cash', reasonCode: 'wrong_item', expectedRefundCount: 0,
+    items: [{ orderItemId: order.items[0].id, quantity: 1, stockDisposition: 'waste' }] } as const;
+  const payload = { ...request, items: [...request.items] };
+  for (const invalid of [
+    { success: true, refund, order: { ...order, refunds: [] } },
+    { success: true, refund: { ...refund, idempotencyKey: 'other-key' }, order: { ...order, refunds: [refund] } },
+  ]) {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(invalid), { status: 201 })));
+    await expect(ReceiptsApi.refund(order.id, payload, 'known-key')).rejects.toBeInstanceOf(RefundUnconfirmedError);
+  }
 });

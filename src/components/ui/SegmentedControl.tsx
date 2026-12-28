@@ -19,7 +19,7 @@ export function SegmentedControl<T extends string>({
   label, value, options, onChange, disabled = false, size = 'compact', fill = false, wrap = false, className = '',
 }: {
   label: string;
-  value: T;
+  value: T | null;
   options: readonly SegmentedOption<T>[];
   onChange: (value: T) => void;
   disabled?: boolean;

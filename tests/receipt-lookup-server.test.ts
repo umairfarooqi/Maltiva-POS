@@ -97,11 +97,13 @@ describe('cashier saved receipt lookup', () => {
     expect(plan.some(row => row.detail.includes('idx_receipts_business_date'))).toBe(true);
     expect(db.serialize().equals(before)).toBe(true);
   });
-  it('uses the configured cutoff and daylight-saving boundaries for legacy receipts', () => {
+  it('uses the configured cutoff and daylight-saving boundaries for legacy receipts', async () => {
     const set = db.prepare('INSERT OR REPLACE INTO settings(key,value) VALUES(?,?)');
     const update = db.prepare("UPDATE orders SET createdAt=? WHERE id='legacy-midnight'");
     try {
       set.run('day_cutoff_hour', '4');
+      const settings = await (await server.request('/api/settings/printer')).json();
+      expect(settings).toMatchObject({ timeZone: 'Asia/Karachi', dayCutoffHour: 4 });
       expect(findReceipts(db, { from: '2026-10-02', token: '7' }).receipts.map(row => row.id)).toEqual(['page-006']);
       expect(findReceipts(db, { from: '2026-10-01', token: '7' }).receipts.map(row => row.id)).toContain('legacy-midnight');
       set.run('day_cutoff_hour', '0'); set.run('timezone', 'America/New_York');

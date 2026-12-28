@@ -10,8 +10,9 @@ import {
   Layers,
   ArrowUpRight,
 } from 'lucide-react';
-import { Order, Product, Category, UserRole } from '../types/pos';
+import { Order, OrderItem, Product, Category, UserRole } from '../types/pos';
 import { dateRange } from '../utils/dateRange';
+import { matchesReportPayment, reportActivity, reportPaymentMethod, reportPaymentMethods, type ReportPaymentFilter } from '../utils/reportActivity';
 import { formatPKR } from '../utils/formatCurrency';
 import { Button } from './ui/Button';
 import { SegmentedControl } from './ui/SegmentedControl';
@@ -24,6 +25,8 @@ interface ProfitLossViewProps {
   userRole: UserRole;
   storeName?: string;
   address?: string;
+  timeZone?: string;
+  dayCutoffHour?: number;
 }
 
 export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
@@ -33,11 +36,13 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
   userRole,
   storeName = 'Maltiva Crust',
   address = 'Phase 3 DHA Lahore',
+  timeZone,
+  dayCutoffHour,
 }) => {
   const [dateFilter, setDateFilter] = useState<'today' | 'yesterday' | 'week' | 'month' | 'all' | 'custom'>('month');
   const [customStartDate, setCustomStartDate] = useState('');
   const [customEndDate, setCustomEndDate] = useState('');
-  const [paymentFilter, setPaymentFilter] = useState('all');
+  const [paymentFilter, setPaymentFilter] = useState<ReportPaymentFilter>('all');
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
 
   if (userRole !== 'admin') {
@@ -58,85 +63,66 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
     );
   }
 
-  const range = dateRange(dateFilter, customStartDate, customEndDate);
-
-  const filteredOrders = orders.filter(order => {
-    if (order.status === 'cancelled' || order.persistenceState !== 'saved' || order.profitIncomplete) return false;
-    const time = new Date(order.createdAt).getTime();
-
-    return !range.error && time >= range.start && time < range.end && (paymentFilter === 'all' || (paymentFilter === 'other' ? !['cash', 'card', 'scan'].includes(order.paymentMethod) : order.paymentMethod === paymentFilter));
-  });
-
-  const scopedItems = (order: Order) => order.items.filter(item => selectedCategoryId === 'all' || item.categoryId === selectedCategoryId);
-  const scopedOrders = filteredOrders.filter(order => scopedItems(order).length > 0);
-
-  // Aggregate items sold from filtered orders
-  interface ItemAgg {
-    productId: string;
+  const range = dateRange(dateFilter, customStartDate, customEndDate, new Date(), timeZone, dayCutoffHour);
+  const itemTotals = new Map<string, {
     productName: string;
     categoryName: string;
     quantity: number;
     totalRevenue: number;
     totalCostPaisa: number;
-    avgSellingPrice: number;
-    avgCostPrice: number;
-    grossProfit: number;
-    profitMarginPercent: number;
-  }
+  }>();
+  const revenueByMethod = { cash: 0, card: 0, scan: 0, other: 0 };
+  let orderCount = 0;
 
-  const itemMap: { [id: string]: ItemAgg } = {};
+  const recordItem = (item: OrderItem, quantity: number, revenue: number, cost: number, method: string) => {
+    const totals = itemTotals.get(item.productId) ?? {
+      productName: item.productName,
+      categoryName: item.categoryName || 'General',
+      quantity: 0,
+      totalRevenue: 0,
+      totalCostPaisa: 0,
+    };
+    totals.quantity += quantity;
+    totals.totalRevenue += revenue;
+    totals.totalCostPaisa += cost;
+    itemTotals.set(item.productId, totals);
+    revenueByMethod[reportPaymentMethod(method)] += revenue;
+  };
 
-  filteredOrders.forEach(order => {
-    const refundItemsByOrderItem = new Map<string, { qty: number; netRev: number; restockedCost: number }>();
-    for (const refund of order.refunds ?? []) {
-      for (const ri of refund.items) {
-        const prev = refundItemsByOrderItem.get(ri.orderItemId) ?? { qty: 0, netRev: 0, restockedCost: 0 };
-        refundItemsByOrderItem.set(ri.orderItemId, {
-          qty: prev.qty + ri.quantity,
-          netRev: prev.netRev + ri.netRevenuePaisa,
-          restockedCost: prev.restockedCost + (ri.stockDisposition === 'restock' ? (ri.costPaisa ?? 0) : 0),
-        });
+  for (const { order, saleInRange, refunds } of reportActivity(orders, range)) {
+    if (order.profitIncomplete) continue;
+    const items = order.items.filter(item => selectedCategoryId === 'all' || item.categoryId === selectedCategoryId);
+    if (!items.length) continue;
+    let countsTowardReport = false;
+    if (saleInRange && matchesReportPayment(paymentFilter, order.paymentMethod)) {
+      for (const item of items) {
+        const legacyRefundedQty = order.refunds?.length ? 0 : (item.refundedQuantity ?? 0);
+        recordItem(item, Math.max(0, item.quantity - legacyRefundedQty), item.netRevenuePaisa ?? item.totalPricePaisa,
+          item.totalCostPaisa ?? 0, order.paymentMethod);
+      }
+      countsTowardReport = true;
+    }
+    if (refunds.length) {
+      const itemsById = new Map(items.map(item => [item.id, item]));
+      for (const refund of refunds) {
+        if (!matchesReportPayment(paymentFilter, refund.payoutMethod)) continue;
+        for (const returned of refund.items) {
+          const item = itemsById.get(returned.orderItemId);
+          if (!item) continue;
+          const recoveredCost = returned.stockDisposition === 'restock' ? (returned.costPaisa ?? 0) : 0;
+          recordItem(item, -returned.quantity, -returned.netRevenuePaisa, -recoveredCost, refund.payoutMethod);
+          countsTowardReport = true;
+        }
       }
     }
+    if (countsTowardReport) orderCount++;
+  }
 
-    order.items.forEach(it => {
-      const categoryId = it.categoryId;
-
-      if (selectedCategoryId !== 'all' && categoryId !== selectedCategoryId) {
-        return;
-      }
-
-      const rawUnitCost = it.unitCostPaisa ?? 0;
-      const refStats = refundItemsByOrderItem.get(it.id);
-      const netQty = Math.max(0, it.quantity - (refStats?.qty ?? it.refundedQuantity ?? 0));
-      const netRev = Math.max(0, (it.netRevenuePaisa ?? it.totalPricePaisa) - (refStats?.netRev ?? 0));
-      const netCost = Math.max(0, (it.totalCostPaisa ?? 0) - (refStats?.restockedCost ?? 0));
-
-      if (!itemMap[it.productId]) {
-        itemMap[it.productId] = {
-          productId: it.productId,
-          productName: it.productName,
-          categoryName: it.categoryName || 'General',
-          quantity: 0,
-          totalRevenue: 0,
-          totalCostPaisa: 0,
-          avgSellingPrice: it.unitPricePaisa,
-          avgCostPrice: rawUnitCost,
-          grossProfit: 0,
-          profitMarginPercent: 0,
-        };
-      }
-
-      itemMap[it.productId].quantity += netQty;
-      itemMap[it.productId].totalRevenue += netRev;
-      itemMap[it.productId].totalCostPaisa += netCost;
-    });
-  });
-
-  const itemsList: ItemAgg[] = Object.values(itemMap).map(item => {
+  const itemsList = [...itemTotals].map(([productId, item]) => {
     const grossProfit = item.totalRevenue - item.totalCostPaisa;
     const profitMarginPercent = item.totalRevenue > 0 ? (grossProfit / item.totalRevenue) * 100 : 0;
     return {
+      productId,
       ...item,
       avgSellingPrice: item.quantity > 0 ? Math.round(item.totalRevenue / item.quantity) : 0,
       avgCostPrice: item.quantity > 0 ? Math.round(item.totalCostPaisa / item.quantity) : 0,
@@ -155,7 +141,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
     const headers = [
       'Product Name',
       'Category',
-      'Units Sold',
+      'Net Units Sold',
       'Customer Selling Price (PKR)',
       'Raw Material Cost (PKR)',
       'Profit Per Unit (PKR)',
@@ -277,26 +263,14 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-sm text-pos-secondary">
-        <label>Payment <Select size="compact" aria-label="Profit payment filter" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value)} ><option value="all">All Modes</option><option value="cash">Cash</option><option value="card">Card</option><option value="scan">Scan</option><option value="other">Other / Legacy</option></Select></label>
-        {dateFilter === 'custom' && <><label>Start date <Input size="compact" type="date" aria-label="Profit start date" value={customStartDate} onChange={e => setCustomStartDate(e.target.value)} /></label><label>End date <Input size="compact" type="date" aria-label="Profit end date" value={customEndDate} onChange={e => setCustomEndDate(e.target.value)} /></label></>}
+        <label>Payment <Select size="compact" aria-label="Profit payment filter" value={paymentFilter} onChange={e => setPaymentFilter(e.target.value as ReportPaymentFilter)} ><option value="all">All Modes</option><option value="cash">Cash</option><option value="card">Card</option><option value="scan">Scan</option><option value="other">Other / Legacy</option></Select></label>
+        {dateFilter === 'custom' && <><label>Start date <Input size="compact" type="date" aria-label="Profit start date" max={range.today} value={customStartDate} onChange={e => setCustomStartDate(e.target.value)} /></label><label>End date <Input size="compact" type="date" aria-label="Profit end date" max={range.today} value={customEndDate} onChange={e => setCustomEndDate(e.target.value)} /></label></>}
         {range.error && <p role="alert" className="text-pos-danger-text">{range.error}</p>}
       </div>
       <div id="profit-loss-print-area" className="space-y-6">
         <div aria-label="Revenue by payment method" className="flex flex-wrap gap-5 text-sm text-pos-secondary">
           <span>Revenue excluding tax:</span>
-          {(['cash', 'card', 'scan', 'other'] as const).map(method => {
-            const matches = (m: string) => (method === 'other' ? !['cash', 'card', 'scan'].includes(m) : m === method);
-            const gross = scopedOrders
-              .filter(order => matches(order.paymentMethod))
-              .reduce((sum, order) => sum + scopedItems(order).reduce((amount, item) => amount + (item.netRevenuePaisa ?? item.totalPricePaisa), 0), 0);
-            const refunded = scopedOrders.reduce((sum, order) => {
-              const scopedIds = new Set(scopedItems(order).map(i => i.id));
-              return sum + (order.refunds ?? [])
-                .filter(r => matches(r.payoutMethod))
-                .reduce((rs, r) => rs + r.items.filter(ri => scopedIds.has(ri.orderItemId)).reduce((is, ri) => is + ri.netRevenuePaisa, 0), 0);
-            }, 0);
-            return <p key={method}><span className="capitalize">{method}</span>: <strong>{formatPKR(gross - refunded)}</strong></p>;
-          })}
+          {reportPaymentMethods.map(method => <p key={method}><span className="capitalize">{method}</span>: <strong>{formatPKR(revenueByMethod[method])}</strong></p>)}
         </div>
         <div className="hidden print:block border-b border-pos-control pb-4">
           <h1 className="text-2xl font-bold text-pos-text">Profit &amp; Loss Audit</h1>
@@ -316,7 +290,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
             {formatPKR(totalRevenue)}
           </p>
           <p className="text-xs text-pos-muted">
-            Revenue excluding tax across {scopedOrders.length} orders
+            Revenue excluding tax across {orderCount} orders
           </p>
         </div>
 
@@ -387,7 +361,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
                 <tr>
                   <th className="p-4">Dish / Deal Name</th>
                   <th className="p-4">Category</th>
-                  <th className="p-4 text-center">Qty Sold</th>
+                  <th className="p-4 text-center">Net Units Sold</th>
                   <th className="p-4 text-right">Raw Cost (PKR)</th>
                   <th className="p-4 text-right">Selling Price (PKR)</th>
                   <th className="p-4 text-right">Profit / Unit</th>
@@ -418,7 +392,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
                         {formatPKR(item.avgSellingPrice)}
                       </td>
                       <td className="p-4 text-right tabular-nums font-bold text-pos-accent">
-                        +{formatPKR(unitProfit)}
+                        {unitProfit > 0 ? '+' : ''}{formatPKR(unitProfit)}
                       </td>
                       <td className="p-4 text-right tabular-nums font-bold text-pos-text">
                         {formatPKR(item.totalRevenue)}

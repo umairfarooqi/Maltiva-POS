@@ -1,26 +1,54 @@
+import { addBusinessDays, businessDate, DEFAULT_STORE_TIME_ZONE, startOfBusinessDay } from '../shared/businessDate';
+import { receiptTimestamp } from './receiptDateTime';
+
 export type DateFilter = 'today' | 'yesterday' | 'week' | 'month' | 'custom' | 'all';
 
-function localDate(text: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
-  const [year, month, day] = text.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day ? date : null;
+interface ReportRange {
+  today: string;
+  from: string;
+  to: string;
+  start: number;
+  end: number;
+  error: string;
 }
 
-/** Calendar-day ranges use local midnight and an exclusive end. */
-export function dateRange(filter: DateFilter, start = '', end = '', now = new Date()) {
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const next = new Date(today); next.setDate(next.getDate() + 1);
-  let from = new Date(today), to = next;
-  if (filter === 'all') return { start: -Infinity, end: Infinity, error: '' };
-  if (filter === 'yesterday') { from.setDate(from.getDate() - 1); to = today; }
-  if (filter === 'week') from.setDate(from.getDate() - 6);
-  if (filter === 'month') from.setDate(1);
+function isCalendarDate(value: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && addBusinessDays(value, 0) === value;
+}
+
+export function dateRange(filter: DateFilter, start = '', end = '', now = new Date(), timeZone = DEFAULT_STORE_TIME_ZONE, cutoffHour = 0): ReportRange {
+  let today: string;
+  try { today = businessDate(now, timeZone, cutoffHour); }
+  catch { return { today: '', from: '', to: '', start: 0, end: 0, error: 'Review the store time zone and business-day cutoff.' }; }
+
+  if (filter === 'all') return { today, from: '', to: '', start: -Infinity, end: Infinity, error: '' };
+  let from = today;
+  let to = today;
+  if (filter === 'yesterday') from = to = addBusinessDays(today, -1);
+  if (filter === 'week') from = addBusinessDays(today, -6);
+  if (filter === 'month') from = `${today.slice(0, 7)}-01`;
   if (filter === 'custom') {
-    const first = localDate(start), last = localDate(end);
-    if (!first || !last) return { start: 0, end: 0, error: 'Choose valid start and end dates.' };
-    if (first > last) return { start: 0, end: 0, error: 'End date must be on or after the start date.' };
-    from = first; to = last; to.setDate(to.getDate() + 1);
+    if (!isCalendarDate(start) || !isCalendarDate(end)) {
+      return { today, from: '', to: '', start: 0, end: 0, error: 'Choose valid start and end dates.' };
+    }
+    if (start > end) return { today, from: '', to: '', start: 0, end: 0, error: 'End date must be on or after the start date.' };
+    if (end > today) return { today, from: '', to: '', start: 0, end: 0, error: 'Business dates cannot be in the future.' };
+    from = start;
+    to = end;
   }
-  return { start: from.getTime(), end: to.getTime(), error: '' };
+
+  return {
+    today, from, to,
+    start: startOfBusinessDay(from, timeZone, cutoffHour),
+    end: startOfBusinessDay(addBusinessDays(to, 1), timeZone, cutoffHour),
+    error: '',
+  };
+}
+
+export function isInReportRange(entry: { businessDate?: string | null; createdAt: string }, range: ReportRange): boolean {
+  if (range.error) return false;
+  // A saved business date stays attached to its sale or refund if the store changes its cutoff.
+  if (entry.businessDate) return !range.from || (entry.businessDate >= range.from && entry.businessDate <= range.to);
+  const time = Date.parse(receiptTimestamp(entry.createdAt));
+  return time >= range.start && time < range.end;
 }

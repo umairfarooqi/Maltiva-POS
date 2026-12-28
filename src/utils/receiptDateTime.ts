@@ -1,4 +1,6 @@
-export const DEFAULT_STORE_TIME_ZONE = 'Asia/Karachi';
+import { DEFAULT_STORE_TIME_ZONE } from '../shared/businessDate';
+
+export { DEFAULT_STORE_TIME_ZONE } from '../shared/businessDate';
 
 export function receiptTimestamp(value: string): string {
   return /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(value) ? value.replace(' ', 'T') + 'Z' : value;

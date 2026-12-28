@@ -19,6 +19,7 @@ export interface ApproversResponse {
   approvers: ApproverOption[];
 }
 export interface RefundSubmitPayload {
+  scope?: 'full' | 'partial';
   items: Array<{ orderItemId: string; quantity: number; stockDisposition: StockDisposition }>;
   reasonCode: RefundReasonCode;
   reasonNote?: string;
@@ -34,6 +35,11 @@ export interface RefundSubmitResponse {
 }
 
 export class ReceiptOfflineError extends Error {}
+export class RefundUnconfirmedError extends Error {
+  constructor() {
+    super('The POS could not confirm this refund. Check the receipt or retry the same refund.');
+  }
+}
 
 async function read(url: string, signal: AbortSignal) {
   const token = PosStorage.getToken();
@@ -88,17 +94,24 @@ export const ReceiptsApi = {
       body = await response.json();
     } catch (error) {
       if ((error as Error).name === 'SessionChangedError') throw new DOMException('Refund request cancelled.', 'AbortError');
-      if (error instanceof TypeError || (error as Error).name === 'TimeoutError') {
-        throw new Error('The POS could not confirm this refund. Retry the same refund or reopen the receipt to check its status.');
+      if (error instanceof TypeError || error instanceof SyntaxError || (error as Error).name === 'TimeoutError') {
+        throw new RefundUnconfirmedError();
       }
       throw error;
     }
     if (activeSignal.aborted || PosStorage.getToken() !== token) throw new DOMException('Refund request cancelled.', 'AbortError');
     if (!response.ok) {
+      if (response.status >= 500) throw new RefundUnconfirmedError();
       const err = new Error(body?.error || 'Could not process refund.');
       (err as any).status = response.status;
       (err as any).code = body?.code;
       throw err;
+    }
+    if (body?.success !== true || body.order?.id !== orderId || body.order.persistenceState !== 'saved' ||
+        !Array.isArray(body.order.items) || body.refund?.orderId !== orderId || body.refund.idempotencyKey !== idempotencyKey ||
+        typeof body.refund.id !== 'string' || !body.refund.id || !Array.isArray(body.order.refunds) ||
+        !body.order.refunds.some((entry: OrderRefund) => entry?.id === body.refund.id)) {
+      throw new RefundUnconfirmedError();
     }
     return body;
   },

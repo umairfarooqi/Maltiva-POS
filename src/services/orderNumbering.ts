@@ -1,17 +1,9 @@
 import type Database from 'better-sqlite3';
+import { businessDate, DEFAULT_STORE_TIME_ZONE } from '../shared/businessDate';
+
+export { businessDate } from '../shared/businessDate';
 
 type Db = InstanceType<typeof Database>;
-
-export function businessDate(now: Date, timeZone = 'Asia/Karachi', cutoffHour = 0): string {
-  if (!Number.isInteger(cutoffHour) || cutoffHour < 0 || cutoffHour > 23) throw new Error('Invalid business-day cutoff');
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
-  }).formatToParts(now);
-  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-  const date = new Date(Date.UTC(Number(values.year), Number(values.month) - 1, Number(values.day)));
-  if (Number(values.hour) < cutoffHour) date.setUTCDate(date.getUTCDate() - 1);
-  return date.toISOString().slice(0, 10);
-}
 
 export function initOrderNumbering(db: Db) {
   db.transaction(() => {
@@ -32,8 +24,8 @@ export function allocateOrderNumbers(db: Db, now: Date) {
   if (!db.inTransaction) throw new Error('Order numbering requires a sale transaction');
   const settings = Object.fromEntries((db.prepare("SELECT key,value FROM settings WHERE key IN ('timezone','day_cutoff_hour')").all() as { key: string; value: string }[])
     .map(row => [row.key, row.value]));
-  const timeZone = settings.timezone ?? 'Asia/Karachi';
-  const cutoff = Number(settings.day_cutoff_hour ?? 0);
+  const timeZone = settings.timezone || DEFAULT_STORE_TIME_ZONE;
+  const cutoff = Number(settings.day_cutoff_hour || 0);
   let date: string;
   try { date = businessDate(now, timeZone, cutoff); }
   catch { throw Object.assign(new Error('Review the store time zone and business-day cutoff before saving sales.'), { status: 500 }); }

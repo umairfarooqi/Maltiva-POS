@@ -243,6 +243,7 @@ export type PaymentMethod = 'cash' | 'card' | 'online' | 'mixed' | 'scan';
 
 export interface PrinterSettings {
   timeZone?: string;
+  dayCutoffHour?: number;
   moneySchemaVersion?: 2;
   taxInclusive?: boolean;
   storeName: string;

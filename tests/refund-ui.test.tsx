@@ -1,11 +1,11 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RefundModal } from '../src/components/RefundModal';
 import { ThermalReceiptModal } from '../src/components/ThermalReceiptModal';
 import { ProfitLossView } from '../src/components/ProfitLossView';
 import { DashboardView } from '../src/components/DashboardView';
 import { INITIAL_PRINTER_SETTINGS, INITIAL_USERS } from '../src/data/initialData';
-import { ReceiptsApi } from '../src/services/receiptsApi';
+import { ReceiptsApi, RefundUnconfirmedError } from '../src/services/receiptsApi';
 import { receiptText } from '../src/utils/receiptText';
 import { saleFixture } from './helpers/sale-fixtures';
 import type { Order, OrderRefund } from '../src/types/pos';
@@ -45,6 +45,19 @@ const savedMultiQtyOrder = (): Order => {
     ],
   };
 };
+
+function openManagerRefund(order = savedMultiQtyOrder()) {
+  const onRefunded = vi.fn();
+  const onReceiptRefreshed = vi.fn();
+  render(<RefundModal order={order} currentUser={{ ...INITIAL_USERS[0], role: 'manager' }} requiredPermission="manager"
+    onClose={vi.fn()} onRefunded={onRefunded} onReceiptRefreshed={onReceiptRefreshed} />);
+  return { onRefunded, onReceiptRefreshed };
+}
+
+function chooseFullRefund() {
+  fireEvent.click(screen.getByRole('button', { name: 'Full Remaining Refund' }));
+  fireEvent.change(screen.getByLabelText('Refund Reason'), { target: { value: 'wrong_item' } });
+}
 
 describe('refund UI, credit note printing, and reports', () => {
   it('shows Refund / Return on saved refundable receipts and hides it on drafts or fully refunded orders', () => {
@@ -152,20 +165,11 @@ describe('refund UI, credit note printing, and reports', () => {
       refund: { id: 'rf-mgr' } as OrderRefund,
       order: updatedOrder,
     });
-    const onRefunded = vi.fn();
-
-    render(
-      <RefundModal
-        order={order}
-        currentUser={{ ...INITIAL_USERS[0], role: 'manager' }}
-        requiredPermission="manager"
-        onClose={vi.fn()}
-        onRefunded={onRefunded}
-      />,
-    );
+    const { onRefunded } = openManagerRefund(order);
 
     expect(screen.queryByLabelText('Approver PIN or Password')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: `Decrease refund quantity for ${order.items[0].productName}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Partial (Select Items)' }));
+    fireEvent.click(screen.getByRole('button', { name: `Increase refund quantity for ${order.items[0].productName}` }));
     fireEvent.click(screen.getByRole('button', { name: 'Restock' }));
     fireEvent.change(screen.getByLabelText('Refund Reason'), { target: { value: 'customer_changed_mind' } });
     fireEvent.click(screen.getByRole('button', { name: /Confirm Refund/i }));
@@ -175,16 +179,18 @@ describe('refund UI, credit note printing, and reports', () => {
       order.id,
       expect.objectContaining({
         reasonCode: 'customer_changed_mind',
+        scope: 'partial',
         expectedRefundCount: 0,
         items: [{ orderItemId: 'item-ui-1', quantity: 1, stockDisposition: 'restock' }],
       }),
       expect.any(String),
+      expect.any(AbortSignal),
     );
   });
 
   it('requires manager PIN override for cashier and sends managerOverride payload', async () => {
     const order = savedMultiQtyOrder();
-    vi.spyOn(ReceiptsApi, 'getApprovers').mockResolvedValueOnce({
+    vi.spyOn(ReceiptsApi, 'getApprovers').mockRejectedValueOnce(new Error('Could not load approvers.')).mockResolvedValueOnce({
       requiredRole: 'manager',
       approvers: [{ id: 'mgr-1', name: 'Floor Manager', username: 'manager', role: 'manager' }],
     });
@@ -202,10 +208,13 @@ describe('refund UI, credit note printing, and reports', () => {
         requiredPermission="manager"
         onClose={vi.fn()}
         onRefunded={onRefunded}
+        onReceiptRefreshed={vi.fn()}
       />,
     );
 
+    fireEvent.click(await screen.findByRole('button', { name: 'Retry approval lookup' }));
     const pinInput = await screen.findByLabelText('Approver PIN or Password');
+    chooseFullRefund();
     const confirmBtn = screen.getByRole('button', { name: /Confirm Refund/i });
     expect(confirmBtn).toBeDisabled();
 
@@ -220,7 +229,106 @@ describe('refund UI, credit note printing, and reports', () => {
         managerOverride: { userId: 'mgr-1', pin: '4321' },
       }),
       expect.any(String),
+      expect.any(AbortSignal),
     );
+  });
+
+  it('requires an explicit scope and reason, and blocks a partial selection that covers all remaining units', () => {
+    const order = savedMultiQtyOrder();
+    const submit = vi.spyOn(ReceiptsApi, 'refund');
+    openManagerRefund(order);
+    const scope = within(screen.getByRole('group', { name: 'Refund scope' }));
+    expect(scope.getByRole('button', { name: 'Full Remaining Refund' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByLabelText('Refund Reason')).toHaveValue('');
+    const confirm = screen.getByRole('button', { name: /Confirm Refund/i });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(scope.getByRole('button', { name: 'Partial (Select Items)' }));
+    const increment = screen.getByRole('button', { name: /Increase refund quantity/ });
+    expect(screen.getByRole('button', { name: /Decrease refund quantity/ })).toBeDisabled();
+    fireEvent.click(increment);
+    expect(confirm).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Refund Reason'), { target: { value: 'food_quality' } });
+    expect(confirm).toBeEnabled();
+    fireEvent.click(increment);
+    expect(confirm).toBeDisabled();
+    expect(screen.getByText(/All remaining items are selected/)).toBeInTheDocument();
+    fireEvent.submit(confirm.closest('form')!);
+    expect(submit).not.toHaveBeenCalled();
+    fireEvent.click(scope.getByRole('button', { name: 'Full Remaining Refund' }));
+    expect(screen.queryByRole('button', { name: /Increase refund quantity/ })).not.toBeInTheDocument();
+    expect(confirm).toBeEnabled();
+  });
+
+  it('requires a payout choice for a legacy payment and refunds only the remaining units', async () => {
+    const base = savedMultiQtyOrder();
+    const order: Order = { ...base, paymentMethod: 'mixed', refundCount: 1, refundedPaisa: 99000,
+      items: [{ ...base.items[0], refundedQuantity: 1, refundedPaisa: 99000 }] };
+    const submit = vi.spyOn(ReceiptsApi, 'refund').mockResolvedValueOnce({ success: true, refund: { id: 'remaining' } as OrderRefund, order });
+    openManagerRefund(order);
+    chooseFullRefund();
+    const confirm = screen.getByRole('button', { name: /Confirm Refund/i });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Card' }));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(order.id, expect.objectContaining({
+      scope: 'full', payoutMethod: 'card', expectedRefundCount: 1,
+      items: [{ orderItemId: order.items[0].id, quantity: 1, stockDisposition: 'waste' }],
+    }), expect.any(String), expect.any(AbortSignal)));
+  });
+
+  it('keeps the same request after a lost confirmation and only submits one retry', async () => {
+    const order = savedMultiQtyOrder();
+    const submit = vi.spyOn(ReceiptsApi, 'refund').mockRejectedValueOnce(new RefundUnconfirmedError());
+    let resolve!: (response: Awaited<ReturnType<typeof ReceiptsApi.refund>>) => void;
+    submit.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const { onRefunded } = openManagerRefund(order);
+    chooseFullRefund();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Refund/i }));
+    const retry = await screen.findByRole('button', { name: /Retry Refund/i });
+    expect(screen.getByLabelText('Refund Reason')).toBeDisabled();
+    // The message must not scroll out of view on the 1280x720 till display.
+    expect(screen.getByRole('group', { name: 'Refund details' })).not.toContainElement(screen.getByRole('alert'));
+    // Browsers do not scroll an overflowing fieldset here, which hid the total and approval PIN.
+    expect(screen.getByRole('group', { name: 'Refund details' }).closest('.overflow-y-auto')?.tagName).toBe('DIV');
+    fireEvent.click(retry);
+    fireEvent.submit(retry.closest('form')!);
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1].slice(0, 3)).toEqual(submit.mock.calls[0].slice(0, 3));
+    resolve({ success: true, refund: { id: 'recovered' } as OrderRefund, order });
+    await waitFor(() => expect(onRefunded).toHaveBeenCalledOnce());
+  });
+
+  it('opens the recorded credit note when checking a refund that saved before its response was lost', async () => {
+    const order = savedMultiQtyOrder();
+    const submit = vi.spyOn(ReceiptsApi, 'refund').mockRejectedValueOnce(new RefundUnconfirmedError());
+    const { onRefunded, onReceiptRefreshed } = openManagerRefund(order);
+    chooseFullRefund();
+    fireEvent.click(screen.getByRole('button', { name: /Confirm Refund/i }));
+    const check = await screen.findByRole('button', { name: 'Check receipt' });
+    const recorded = { id: 'committed', idempotencyKey: submit.mock.calls[0][2] } as OrderRefund;
+    const latest: Order = { ...order, refundCount: 1, status: 'refunded', refunds: [recorded] };
+    vi.spyOn(ReceiptsApi, 'get').mockResolvedValueOnce(latest);
+    fireEvent.click(check);
+    await waitFor(() => expect(onRefunded).toHaveBeenCalledWith({ refund: recorded, order: latest }));
+    expect(onReceiptRefreshed).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it('requires a receipt refresh when another till has already changed the refund balance', async () => {
+    const order = savedMultiQtyOrder();
+    const stale = Object.assign(new Error('This receipt has a newer refund.'), { code: 'RECEIPT_CHANGED' });
+    const submit = vi.spyOn(ReceiptsApi, 'refund').mockRejectedValueOnce(stale);
+    const latest: Order = { ...order, refundCount: 1, status: 'partially_refunded' };
+    vi.spyOn(ReceiptsApi, 'get').mockResolvedValueOnce(latest);
+    const { onReceiptRefreshed } = openManagerRefund(order);
+    chooseFullRefund();
+    const confirm = screen.getByRole('button', { name: /Confirm Refund/i });
+    fireEvent.click(confirm);
+    const check = await screen.findByRole('button', { name: 'Check receipt' });
+    expect(confirm).toBeDisabled();
+    fireEvent.click(check);
+    await waitFor(() => expect(onReceiptRefreshed).toHaveBeenCalledWith(latest));
+    expect(submit).toHaveBeenCalledOnce();
   });
 
   it('adjusts DashboardView and ProfitLossView totals for restock and waste refunds without NaN', () => {

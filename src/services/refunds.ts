@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type Database from 'better-sqlite3';
 import type { Order, OrderRefund, RefundPayoutMethod, RefundReasonCode, UserRole } from '../types/pos';
 import { computeRefundPreview, hasRefundPermission, REFUND_PAYOUT_METHODS, REFUND_REASONS } from '../shared/refundMath';
-import { businessDate } from './orderNumbering';
+import { businessDate, DEFAULT_STORE_TIME_ZONE } from '../shared/businessDate';
 import { databaseGeneration } from './databaseGeneration';
 import type { AccountLockouts } from './accountLockouts';
 
@@ -34,6 +34,7 @@ export function getEligibleApprovers(db: Db): { requiredRole: UserRole; approver
 }
 
 export interface RefundRequestInput {
+  scope?: 'full' | 'partial';
   items: Array<{ orderItemId: string; quantity: number; stockDisposition: 'restock' | 'waste' }>;
   reasonCode: RefundReasonCode;
   reasonNote?: string;
@@ -123,6 +124,9 @@ export function executeRefund(
   if (!input || !validReasonCodes.has(input.reasonCode)) {
     problem('Select a valid refund reason.');
   }
+  if (input.scope !== undefined && input.scope !== 'full' && input.scope !== 'partial') {
+    problem('Choose a full or partial refund.');
+  }
   const reasonNote = typeof input.reasonNote === 'string' ? input.reasonNote.trim().slice(0, 500) : '';
   if (!REFUND_PAYOUT_METHODS.includes(input.payoutMethod)) {
     problem('Select a valid refund payout method.');
@@ -163,6 +167,12 @@ export function executeRefund(
     }
 
     const preview = computeRefundPreview(order, input.items);
+    if (input.scope === 'full' && !preview.orderFullyRefunded) {
+      problem('A full refund must include all remaining items.');
+    }
+    if (input.scope === 'partial' && preview.orderFullyRefunded) {
+      problem('Choose Full Remaining Refund to refund all remaining items.');
+    }
     const nextRefundedPaisa = (order.refundedPaisa ?? 0) + preview.totalPaisa;
     if (nextRefundedPaisa > order.totalPaisa) {
       problem('Refund total exceeds the remaining refundable balance on this order.', 409);
@@ -171,7 +181,7 @@ export function executeRefund(
     const createdAt = new Date().toISOString();
     const settingsRows = db.prepare("SELECT key, value FROM settings WHERE key IN ('timezone', 'day_cutoff_hour')").all() as Array<{ key: string; value: string }>;
     const settingsMap = Object.fromEntries(settingsRows.map(r => [r.key, r.value]));
-    const zone = settingsMap.timezone || 'Asia/Karachi';
+    const zone = settingsMap.timezone || DEFAULT_STORE_TIME_ZONE;
     const cutoff = Number(settingsMap.day_cutoff_hour || 0);
     const bDate = businessDate(new Date(createdAt), zone, cutoff);
 

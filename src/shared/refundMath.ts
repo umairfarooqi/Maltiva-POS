@@ -105,6 +105,12 @@ export function computeRefundPreview(order: Order, requestedLines: RefundLineReq
   const seenItemIds = new Set<string>();
   const computedLines: ComputedRefundLine[] = [];
   const requestedQtyByItem = new Map<string, number>();
+  const previouslyRefundedRevenue = new Map<string, number>();
+  for (const refund of order.refunds ?? []) {
+    for (const item of refund.items) {
+      previouslyRefundedRevenue.set(item.orderItemId, (previouslyRefundedRevenue.get(item.orderItemId) ?? 0) + item.netRevenuePaisa);
+    }
+  }
 
   for (const req of requestedLines) {
     if (!req || typeof req.orderItemId !== 'string' || !req.orderItemId.trim()) {
@@ -148,8 +154,9 @@ export function computeRefundPreview(order: Order, requestedLines: RefundLineReq
       ? Math.max(0, share.totalPaidPaisa - alreadyPaid)
       : Math.max(0, cumulativeShare(share.totalPaidPaisa, nextQty, item.quantity) - alreadyPaid);
 
-    const prevNetRev = cumulativeShare(share.netRevenuePaisa, alreadyQty, item.quantity);
-    const nextNetRev = cumulativeShare(share.netRevenuePaisa, nextQty, item.quantity);
+    // Allocate net revenue within the amount actually paid back. Quantity rounding can produce a zero-paisa step.
+    const prevNetRev = previouslyRefundedRevenue.get(item.id) ?? cumulativeShare(share.netRevenuePaisa, alreadyPaid, share.totalPaidPaisa);
+    const nextNetRev = cumulativeShare(share.netRevenuePaisa, alreadyPaid + totalPaisa, share.totalPaidPaisa);
     const netRevenuePaisa = Math.min(totalPaisa, Math.max(0, nextNetRev - prevNetRev));
     const taxPaisa = Math.max(0, totalPaisa - netRevenuePaisa);
 

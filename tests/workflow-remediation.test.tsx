@@ -13,7 +13,7 @@ import { PosApi } from '../src/services/api';
 import { PosStorage } from '../src/services/storage';
 import { INITIAL_PRODUCTS, INITIAL_CATEGORIES, INITIAL_USERS, INITIAL_PRINTER_SETTINGS } from '../src/data/initialData';
 import { saleFixture } from './helpers/sale-fixtures';
-import { dateRange } from '../src/utils/dateRange';
+import { dateRange, isInReportRange } from '../src/utils/dateRange';
 import type { CartItem } from '../src/types/pos';
 
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -118,12 +118,18 @@ describe('workflow remediation', () => {
   });
 });
 
-describe('local calendar reports', () => {
-  it('uses exactly seven calendar days and excludes the next midnight', () => {
-    const now = new Date(2026, 9, 5, 14); const range = dateRange('week', '', '', now);
-    expect(range.start).toBe(new Date(2026, 8, 29).getTime()); expect(range.end).toBe(new Date(2026, 9, 6).getTime());
-    const custom = dateRange('custom', '2026-10-04', '2026-10-05', now);
-    expect(custom.start).toBe(new Date(2026, 9, 4).getTime()); expect(custom.end).toBe(new Date(2026, 9, 6).getTime());
+describe('business-day reports', () => {
+  it('uses exactly seven business days and excludes the next cutoff', () => {
+    const now = new Date('2026-10-05T14:00:00Z');
+    const range = dateRange('week', '', '', now, 'Asia/Karachi', 4);
+    expect(range.start).toBe(Date.parse('2026-09-28T23:00:00Z'));
+    expect(range.end).toBe(Date.parse('2026-10-05T23:00:00Z'));
+    const custom = dateRange('custom', '2026-10-04', '2026-10-05', now, 'Asia/Karachi', 4);
+    expect(custom.start).toBe(Date.parse('2026-10-03T23:00:00Z'));
+    expect(custom.end).toBe(range.end);
+    expect(isInReportRange({ createdAt: '2026-10-05 22:59:59' }, custom)).toBe(true);
+    expect(isInReportRange({ createdAt: '2026-10-05 23:00:00' }, custom)).toBe(false);
+    expect(isInReportRange({ createdAt: '2026-10-05 23:00:00', businessDate: '2026-10-05' }, custom)).toBe(true);
   });
   it('rejects missing, impossible and reversed dates', () => {
     for (const [start, end] of [['', '2026-10-05'], ['2026-02-30', '2026-03-01'], ['2026-10-06', '2026-10-05']]) expect(dateRange('custom', start, end).error).not.toBe('');

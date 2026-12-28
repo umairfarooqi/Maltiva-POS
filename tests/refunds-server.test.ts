@@ -65,6 +65,18 @@ describe('refund math and server API', () => {
     }
   });
 
+  it('preserves the original net revenue and tax when one partial refund rounds to zero paisa', () => {
+    const sale = saleFixture('tiny-refund');
+    const item = { ...sale.items[0], quantity: 3, totalPricePaisa: 2, netRevenuePaisa: 1, lineDiscountPaisa: 0 };
+    const order: Order = { ...sale, totalPaisa: 2, subtotalPaisa: 2, taxInclusive: true, taxPaisa: 1, items: [item] };
+    const steps = [0, 1, 2].map(alreadyRefunded => computeRefundPreview({
+      ...order, items: [{ ...item, refundedQuantity: alreadyRefunded, refundedPaisa: alreadyRefunded > 0 ? 1 : 0 }],
+    }, [{ orderItemId: item.id, quantity: 1, stockDisposition: 'waste' }]));
+    expect(steps.map(step => step.totalPaisa)).toEqual([1, 0, 1]);
+    expect(steps.reduce((sum, step) => sum + step.netRevenuePaisa, 0)).toBe(1);
+    expect(steps.reduce((sum, step) => sum + step.taxPaisa, 0)).toBe(1);
+  });
+
   describe('server refund endpoints', () => {
     let server: Awaited<ReturnType<typeof isolatedServer>>;
     let db: InstanceType<typeof Database>;
@@ -305,6 +317,31 @@ describe('refund math and server API', () => {
         }),
       });
       expect(cashierDirect.status).toBe(201);
+    }, 15000);
+
+    it('checks the explicit scope and reason and lets only one concurrent refund update the balance', async () => {
+      const order = await placeOrder('refund-scope', 2);
+      const item = { orderItemId: order.items[0].id, quantity: 1, stockDisposition: 'waste' };
+      const send = (key: string, body: object) => server.request(`/api/orders/${order.id}/refund`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+        body: JSON.stringify({ payoutMethod: 'cash', expectedRefundCount: 0, reasonCode: 'wrong_item', items: [item], ...body }),
+      });
+
+      expect((await send('scope-missing-reason', { scope: 'partial', reasonCode: '' })).status).toBe(400);
+      expect((await send('scope-incomplete-full', { scope: 'full' })).status).toBe(400);
+      expect((await send('scope-complete-partial', { scope: 'partial', items: [{ ...item, quantity: 2 }] })).status).toBe(400);
+      expect(db.prepare('SELECT refund_count FROM orders WHERE id=?').get(order.id)).toEqual({ refund_count: 0 });
+
+      const requests = await Promise.all(['refund-till-one', 'refund-till-two'].map(key => send(key, { scope: 'partial' })));
+      expect(requests.map(response => response.status).sort()).toEqual([201, 409]);
+      const conflict = requests.find(response => response.status === 409)!;
+      expect(await conflict.json()).toMatchObject({ code: 'RECEIPT_CHANGED' });
+      const remainder = await send('scope-remaining-full', { scope: 'full', expectedRefundCount: 1 });
+      expect(remainder.status).toBe(201);
+      expect((await remainder.json()).order).toMatchObject({ refundCount: 2, status: 'refunded', refundedPaisa: order.totalPaisa });
+      expect(db.prepare('SELECT COUNT(*) AS count, SUM(amount_paisa) AS total FROM payments WHERE order_id=?').get(order.id))
+        .toEqual({ count: 3, total: 0 });
     }, 15000);
 
     it('keeps the order and payment unchanged when a removed product cannot be restocked', async () => {

@@ -8,7 +8,8 @@ import { loadOrderHistory } from '../src/services/orderSnapshots';
 describe('batched history and lightweight catalog loading', () => {
   let server: Awaited<ReturnType<typeof isolatedServer>>, db: InstanceType<typeof Database>, cashier: string;
   let template: any, item: any, payment: any;
-  const call = (suffix: string, token = server.token) => fetch(server.url + suffix, { headers: { Authorization: `Bearer ${token}` } });
+  // The synchronous fixture and benchmark can outlast an idle HTTP connection.
+  const call = (suffix: string, token = server.token) => fetch(server.url + suffix, { headers: { Authorization: `Bearer ${token}`, Connection: 'close' } });
   const clone = (table: string, row: any) => {
     const keys = Object.keys(row); db.prepare(`INSERT INTO ${table} (${keys.map(key => `"${key}"`).join(',')}) VALUES (${keys.map(() => '?').join(',')})`).run(...keys.map(key => row[key]));
   };
