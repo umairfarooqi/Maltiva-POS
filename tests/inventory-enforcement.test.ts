@@ -39,7 +39,9 @@ describe('strict atomic inventory', () => {
     expect((await response.json()).product.stockQuantity).toBe(5);
     expect((await adjust(operation)).status).toBe(200);
     expect(db.prepare('SELECT stockQuantity FROM products WHERE id=?').get(operation.productId)).toEqual({ stockQuantity: 5 });
-    expect((await adjust({ ...operation, operationId: 'invalid-waste', type: 'waste', changeAmount: -6 })).status).toBe(400);
+    const refused = await adjust({ ...operation, operationId: 'invalid-waste', type: 'waste', changeAmount: -6 });
+    expect(refused.status).toBe(400);
+    expect((await refused.json()).error).toBe('Only 5 in stock. Enter a smaller quantity.');
     expect(db.prepare('SELECT count(*) AS count FROM inventory_logs WHERE id=?').get('invalid-waste')).toEqual({ count: 0 });
   });
 });

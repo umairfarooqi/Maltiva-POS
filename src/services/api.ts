@@ -495,7 +495,11 @@ export const PosApi = {
       body: JSON.stringify({ operationId, productId, changeAmount, reason, type, userId: user.id, userName: user.name })
     });
     owner.assertCurrent();
-    if (!response.ok) throw new Error('Stock adjustment could not be confirmed. Keep this form open and retry.');
+    if (!response.ok) {
+      // A 400 means nothing was saved, so show the server's reason instead of asking for a retry.
+      const reason = response.status === 400 ? (await response.json().catch(() => null))?.error : undefined;
+      throw new Error(reason || 'Stock adjustment could not be confirmed. Keep this form open and retry.');
+    }
     const result = await response.json();
     if (!result.product?.id || !result.log?.id) throw new Error('Server did not confirm the stock adjustment.');
     stockAdjustmentKeys.delete(signature);

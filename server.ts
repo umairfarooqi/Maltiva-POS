@@ -429,6 +429,7 @@ async function startServer() {
     const product = loadProduct(db, productId);
     if (!product) problem('Product not found', 404);
     const newStock = product.stockQuantity + changeAmount;
+    if (newStock < 0) problem(`Only ${product.stockQuantity} in stock. Enter a smaller quantity.`);
     integer(newStock, 'New stock quantity');
     const timestamp = new Date().toISOString();
     const log = { id: operationId, productId, productName: product.name, previousStock: product.stockQuantity, changeAmount, newStock, type, reason: reason || '', userId, userName, timestamp };
