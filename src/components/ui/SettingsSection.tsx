@@ -16,8 +16,8 @@ export function SettingsSection({ title, titleId, description, children }: { tit
 }
 
 /** On/off setting. The whole row is the touch target. */
-export function SwitchRow({ label, description, checked, onChange, role }: {
-  label: string; description?: string; checked: boolean; onChange: (checked: boolean) => void; role?: 'switch';
+export function SwitchRow({ label, description, checked, onChange }: {
+  label: string; description?: string; checked: boolean; onChange: (checked: boolean) => void;
 }) {
   const id = useId();
   return (
@@ -26,8 +26,8 @@ export function SwitchRow({ label, description, checked, onChange, role }: {
         <span className="block text-sm font-medium text-pos-text">{label}</span>
         {description && <span id={id} className="block text-xs text-pos-muted">{description}</span>}
       </span>
-      <input type="checkbox" role={role} aria-label={label} aria-describedby={description ? id : undefined}
-        aria-checked={role ? checked : undefined} checked={checked} onChange={event => onChange(event.target.checked)} className="pos-switch" />
+      <input type="checkbox" aria-label={label} aria-describedby={description ? id : undefined}
+        checked={checked} onChange={event => onChange(event.target.checked)} className="pos-switch" />
     </label>
   );
 }

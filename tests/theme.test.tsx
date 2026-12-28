@@ -30,15 +30,16 @@ describe('device theme preference', () => {
   it('switches immediately in Settings without saving business settings', async () => {
     const save = vi.fn(); const user = userEvent.setup();
     render(<SettingsView settings={INITIAL_PRINTER_SETTINGS} currentUser={INITIAL_USERS[0]} onSaveSettings={save} onOpenTestPrint={vi.fn()} />);
-    const toggle = screen.getByRole('switch', { name: 'Dark mode' });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-    toggle.focus(); await user.keyboard(' ');
-    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const light = screen.getByRole('radio', { name: 'Light' });
+    const dark = screen.getByRole('radio', { name: 'Dark' });
+    expect(dark).toBeChecked();
+    await user.click(light);
+    expect(light).toBeChecked();
     expect(getTheme()).toBe('light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
     expect(save).not.toHaveBeenCalled();
     act(() => window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'dark' })));
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(dark).toBeChecked();
   });
   it('synchronizes customer-display windows and handles cleared preferences', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: THEME_STORAGE_KEY, newValue: 'light' }));

@@ -104,7 +104,7 @@ it('manager settings are read-only while local appearance remains usable', () =>
   expect(screen.getByLabelText('Store name')).toBeDisabled();
   expect(screen.getByLabelText('Tax rate (%)')).toBeDisabled();
   expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
-  expect(screen.getByRole('switch', { name: 'Dark mode' })).toBeEnabled();
+  expect(screen.getByRole('radio', { name: 'Dark' })).toBeEnabled();
   expect(save).not.toHaveBeenCalled();
 });
 

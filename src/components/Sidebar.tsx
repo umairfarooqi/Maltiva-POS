@@ -9,8 +9,6 @@ import {
   PanelLeft,
   PanelLeftClose,
   X,
-  Sun,
-  Moon,
   Users,
   Receipt,
 } from 'lucide-react';
@@ -19,7 +17,6 @@ import { Dialog } from './ui/Dialog';
 import { MaltivaLogo } from './MaltivaLogo';
 import { Button } from './ui/Button';
 import { Avatar } from './ui/Avatar';
-import { useTheme } from '../services/theme';
 
 export type NavTab =
   | 'order_line'
@@ -66,18 +63,6 @@ function NavItem({ icon: Icon, label, shortLabel = label, active = false, collap
       <Icon className={`size-5 shrink-0 ${active ? 'text-pos-accent' : 'text-pos-muted'}`} aria-hidden="true" />
       <span className="max-w-full truncate">{collapsed ? shortLabel : label}</span>
     </button>
-  );
-}
-
-/** Light and dark switch, reachable from every screen. The choice is saved on this device. */
-function ThemeButton() {
-  const { theme, setTheme } = useTheme();
-  const label = theme === 'dark' ? 'Use light theme' : 'Use dark theme';
-  const Icon = theme === 'dark' ? Sun : Moon;
-  return (
-    <Button variant="ghost" size="icon-compact" aria-label={label} title={label} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-      <Icon className="size-4" aria-hidden="true" />
-    </Button>
   );
 }
 
@@ -161,7 +146,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div>
             <div className={`mb-4 flex items-center ${isCollapsed ? 'flex-col gap-2' : 'justify-between pl-1.5'}`}>
               <MaltivaLogo size="sm" showSubtitle={false} collapsed={isCollapsed} />
-              <div className="flex"><ThemeButton />
               <Button
                 variant="ghost"
                 size="icon-compact"
@@ -170,7 +154,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 title={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               >
                 {isCollapsed ? <PanelLeft className="size-4" aria-hidden="true" /> : <PanelLeftClose className="size-4" aria-hidden="true" />}
-              </Button></div>
+              </Button>
             </div>
             {renderNav(isCollapsed)}
           </div>
@@ -185,12 +169,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div>
             <div className="mb-6 flex items-center justify-between pl-1">
               <MaltivaLogo size="sm" showSubtitle={false} collapsed={false} />
-              <div className="flex items-center"><ThemeButton />
               {onCloseMobile && (
                 <Button variant="ghost" size="icon" onClick={onCloseMobile} aria-label="Close navigation">
                   <X className="size-4" aria-hidden="true" />
                 </Button>
-              )}</div>
+              )}
             </div>
             {renderNav(false)}
           </div>

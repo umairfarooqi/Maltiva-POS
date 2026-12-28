@@ -6,7 +6,7 @@ import { PosStorage } from '../services/storage';
 import { ConfirmDialog } from './ui/Dialog';
 import { Page, PageHeader } from './ui/Page';
 import { SettingsSection, SwitchRow } from './ui/SettingsSection';
-import { useTheme } from '../services/theme';
+import { ThemePicker } from './ThemePicker';
 import { DatabaseMaintenance } from './DatabaseMaintenance';
 import { Button } from './ui/Button';
 import { Input } from './ui/Field';
@@ -27,7 +27,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenTestPrint,
   onResetCustomerDisplay,
 }) => {
-  const { theme, setTheme } = useTheme();
   const [formData, setFormData] = useState<PrinterSettings>({ ...settings });
   useEffect(() => { setFormData({ ...settings }); }, [settings]);
   const saving = useRef(false);
@@ -85,6 +84,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <PageHeader title="Settings" description={readOnly
           ? 'Store, tax and printer settings are read-only. Ask an administrator to change them.'
           : 'Store details, printing, tax and selling rules.'} />
+
+        <div className="pos-panel">
+          <SettingsSection title="Appearance" description="Saved on this device.">
+            <ThemePicker />
+          </SettingsSection>
+        </div>
 
         <fieldset disabled={readOnly} className="pos-panel min-w-0 divide-y divide-pos-divider">
           <SettingsSection title="Store details" description="Printed on every receipt.">
@@ -177,9 +182,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </fieldset>
 
         <div className="pos-panel divide-y divide-pos-divider">
-          <SettingsSection title="This device" description="Saved on this device only. Changes apply immediately.">
-            <SwitchRow role="switch" label="Dark mode" description="Easier on the eyes at an evening counter."
-              checked={theme === 'dark'} onChange={dark => setTheme(dark ? 'dark' : 'light')} />
+          <SettingsSection title="This device" description="Sales copies kept on this device.">
             <div>
               <span className="pos-label">Cached sales</span>
               <div className="flex flex-wrap gap-2">

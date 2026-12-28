@@ -65,13 +65,9 @@ describe('layout controls', () => {
     expect(screen.getByText('Mint Drink')).toBeInTheDocument();
   });
 
-  it('switches theme from the sidebar', async () => {
-    const user = userEvent.setup();
-    render(<Sidebar activeTab="order_line" onSelectTab={vi.fn()} userRole="cashier" userName="Cashier" onLogout={vi.fn()} />);
-    await user.click(screen.getByRole('button', { name: 'Use light theme' }));
-    expect(document.documentElement.dataset.theme).toBe('light');
-    await user.click(screen.getByRole('button', { name: 'Use dark theme' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
+  it('keeps the theme choice out of the sidebar', () => {
+    render(<Sidebar activeTab="order_line" onSelectTab={vi.fn()} userRole="admin" userName="Admin" onLogout={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /theme/i })).not.toBeInTheDocument();
   });
 
   it('changes a selected product quantity once per tap without bubbling to the card', async () => {
