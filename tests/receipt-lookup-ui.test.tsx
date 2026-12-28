@@ -19,6 +19,24 @@ describe('cashier receipt search', () => {
     expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 'old-sale', persistenceState: 'saved' }));
     await user.click(screen.getByRole('button', { name: 'Back to order' })); expect(back).toHaveBeenCalledOnce();
   });
+  it('opens the receipt once from anywhere on its row or from its button', async () => {
+    const user = userEvent.setup(), open = vi.fn(); render(<ReceiptsView onOpenReceipt={open} onBack={vi.fn()} />);
+    await user.click(await screen.findByText('#OLD-RECEIPT'));
+    expect(ReceiptsApi.get).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+    const button = screen.getByRole('button', { name: 'Open receipt #OLD-RECEIPT' });
+    await waitFor(() => expect(button).toBeEnabled());
+    button.focus();
+    await user.keyboard('{Enter}');
+    expect(ReceiptsApi.get).toHaveBeenCalledTimes(2);
+  });
+  it('ignores row taps while a receipt is already opening', async () => {
+    vi.mocked(ReceiptsApi.get).mockReturnValueOnce(new Promise(() => {}));
+    const user = userEvent.setup(); render(<ReceiptsView onOpenReceipt={vi.fn()} onBack={vi.fn()} />);
+    await user.click(await screen.findByText('#OLD-RECEIPT'));
+    await user.click(screen.getByText('#OLD-RECEIPT'));
+    expect(ReceiptsApi.get).toHaveBeenCalledTimes(1);
+  });
   it('pages using the server cursor and the same business-date filters', async () => {
     vi.mocked(ReceiptsApi.search).mockResolvedValueOnce({ ...page, nextCursor: 'cursor-A' }).mockResolvedValueOnce({ ...page, receipts: [{ ...summary, id: 'older', orderNumber: '#OLDER' }] });
     const user = userEvent.setup(); render(<ReceiptsView onOpenReceipt={vi.fn()} onBack={vi.fn()} />);

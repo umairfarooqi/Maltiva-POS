@@ -240,7 +240,7 @@ export const ProfitLossView: React.FC<ProfitLossViewProps> = ({
             <EmptyState title="No sales in this period">Choose another date range, category or payment method.</EmptyState>
           ) : (
             <div tabIndex={0} role="region" aria-label="Profit breakdown table" className="relative overflow-x-auto">
-              <table className="pos-table">
+              <table className="pos-table not-print:max-lg:[&_:is(th,td)]:px-2.5!">
                 <thead>
                   <tr>
                     <th>Dish or deal</th>

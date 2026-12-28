@@ -517,13 +517,22 @@ button.bg-pos-action:not(:disabled):active {
 
 }
 
-@media screen and (any-pointer: coarse) {
-  :where(button, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) {
-    min-height: var(--pos-size-touch);
-    min-width: var(--pos-size-touch);
-  }
+/* A floor, not a fixed size: it stays in the base layer so larger min-h utilities win. */
+@layer base {
+  @media screen and (any-pointer: coarse) {
+    :where(button, input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), select) {
+      min-height: var(--pos-size-touch);
+      min-width: var(--pos-size-touch);
+    }
 
-  :where(label:has(input[type="checkbox"]), label:has(input[type="radio"])) {
+    :where(label:has(input[type="checkbox"]), label:has(input[type="radio"])) {
+      min-height: var(--pos-size-touch);
+    }
+  }
+}
+
+@media screen and (any-pointer: coarse) {
+  select.pos-select option {
     min-height: var(--pos-size-touch);
   }
 }

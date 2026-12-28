@@ -26,6 +26,9 @@ interface CartDrawerProps {
   tokenNumber: number;
   onUpdateQuantity: (cartItemId: string, delta: number) => void;
   onRemoveItem: (cartItemId: string) => void;
+  /** Line that was just removed and can still be put back. */
+  removedItem?: CartItem | null;
+  onUndoRemove?: () => void;
   onEditItem?: (item: CartItem) => void;
   onClearCart: () => void;
   taxBp: number;
@@ -48,6 +51,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   tokenNumber: _tokenNumber,
   onUpdateQuantity,
   onRemoveItem,
+  removedItem = null,
+  onUndoRemove,
   onEditItem,
   onClearCart,
   taxBp,
@@ -107,7 +112,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             title="Clear Order"
             aria-label="Clear order"
           >
-            <Trash2 className="w-4 h-4" />
+            <Trash2 className="size-5" aria-hidden="true" />
           </Button>
           {isMobileOpen && onCloseMobile && (
             <Button variant="ghost" size="icon"
@@ -156,7 +161,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-3">
                     <QuantityStepper
                       value={item.quantity}
                       disabled={isProcessing}
@@ -168,7 +173,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     <Button variant="ghost-destructive" size="icon" type="button" disabled={isProcessing} aria-label={`Remove ${item.product.name}`}
                       onClick={() => onRemoveItem(item.cartItemId)}
                     >
-                      <Trash2 className="w-4 h-4" />
+                      <Trash2 className="size-5" aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
@@ -185,6 +190,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
           </p>
         )}
       </div>
+
+      {removedItem && onUndoRemove && (
+        <div role="status" aria-label="Item removed" className="flex shrink-0 items-center gap-3 border-t border-pos-border bg-pos-raised py-1 pl-4 pr-2 text-sm text-pos-text">
+          <span className="line-clamp-2 min-w-0 flex-1 break-words">Removed {removedItem.quantity} x {removedItem.product.name}</span>
+          <Button variant="outline" disabled={isProcessing} onClick={onUndoRemove} aria-label={`Undo removing ${removedItem.product.name}`}>Undo</Button>
+        </div>
+      )}
 
       {/* Checkout */}
       <div className="shrink-0 space-y-2.5 border-t border-pos-border bg-pos-chrome p-3">
@@ -233,7 +245,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </p>
               </div>
             </div>
-            <div className="flex gap-1" role="group" aria-label="Quick cash amounts">
+            <div className="flex gap-2" role="group" aria-label="Quick cash amounts">
               {[null, ...quickCashAmounts(totalPayable)].map(amount => {
                 const paisa = amount === null ? totalPayable : amount * 100;
                 const chosen = !invalidTender && cashTenderedPaisa === paisa;
@@ -241,7 +253,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <Button key={amount ?? 'exact'} variant="secondary" disabled={isProcessing} aria-pressed={chosen}
                   onClick={() => { setCashTendered(paisa); setTenderText(rupeeText(paisa)); setInvalidTender(false); }}
                   className={`flex-1 px-0! font-medium! tabular-nums ${chosen ? 'bg-pos-selected!' : ''}`}>
-                  {amount === null ? 'Exact' : amount}
+                  {amount === null ? 'Exact' : amount.toLocaleString('en-US')}
                 </Button>
                 );
               })}

@@ -43,7 +43,7 @@ export function CashKeypad({ totalPaisa, initialValue, busy, onClose, onConfirm 
       </p>
       <div className="flex gap-2 mt-2">
         <Button variant="outline" type="button" disabled={busy} onClick={() => press('Clear')}>Clear</Button>
-        <Button variant="primary" type="button" disabled={busy || !valid} onClick={() => onConfirm(value)}
+        <Button variant="primary" size="checkout" type="button" disabled={busy || !valid} onClick={() => onConfirm(value)}
           className="flex-1">Use amount</Button>
       </div>
       </div>

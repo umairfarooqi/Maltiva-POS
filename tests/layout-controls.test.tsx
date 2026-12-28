@@ -127,7 +127,7 @@ describe('layout controls', () => {
     expect(onPlaceOrder).toHaveBeenCalledWith(500, 'card');
   });
 
-  it('shows a compact mobile checkout button for the current cart', async () => {
+  it('shows a full-width checkout bar below the menu on narrow screens', async () => {
     const user = userEvent.setup();
     const onOpenMobileCart = vi.fn();
 
@@ -153,7 +153,11 @@ describe('layout controls', () => {
     );
 
     const checkoutButton = screen.getByRole('button', { name: /Proceed to checkout, 2 items/ });
-    expect(checkoutButton).not.toHaveClass('w-full');
+    expect(checkoutButton).toHaveClass('w-full');
+    expect(checkoutButton).toHaveTextContent('2 items');
+    // The bar takes its own space, so it can never cover a dish.
+    expect(checkoutButton.parentElement).toHaveClass('shrink-0');
+    expect(checkoutButton.parentElement).not.toHaveClass('fixed');
     await user.click(checkoutButton);
     expect(onOpenMobileCart).toHaveBeenCalledOnce();
   });
@@ -243,7 +247,7 @@ describe('layout controls', () => {
 
     const productGrid = screen.getByRole('heading', { name: 'Test Dish' }).closest('div.grid');
 
-    expect(productGrid).toHaveClass('grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))]');
+    expect(productGrid).toHaveClass('grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))]');
   });
 
   it('removes decorative emoji from category labels', () => {

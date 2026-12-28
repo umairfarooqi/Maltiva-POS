@@ -195,10 +195,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <thead>
                 <tr>
                   <th>Order</th>
-                  <th>Date and time</th>
-                  <th>Cashier</th>
+                  <th>Date and cashier</th>
                   <th>Items</th>
-                  <th>Payment</th>
                   <th className="text-right!">Paid</th>
                   <th><span className="sr-only">Reprint</span></th>
                 </tr>
@@ -210,7 +208,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   return (
                   <tr key={order.id}>
                     <td className="whitespace-nowrap">
-                      <div className="flex items-center gap-2">
+                      <div className="flex max-w-48 flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-semibold text-pos-text">#{order.tokenNumber || order.orderNumber.replace('#F', '')}</span>
                         {correctedPaisa > 0 && <Badge tone="info">Corrected</Badge>}
                         {(order.status === 'refunded' || (order.status === 'partially_refunded' && (refundedPaisa > 0 || !correctedPaisa))) && (
@@ -223,14 +221,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     </td>
                     <td className="whitespace-nowrap text-pos-secondary">
                       <time dateTime={order.createdAt}>{formatReceiptDateTime(order.createdAt, timeZone)}</time>
+                      <div className="text-xs text-pos-muted">{order.cashierName}</div>
                     </td>
-                    <td className="whitespace-nowrap text-pos-secondary">{order.cashierName}</td>
-                    <td className="w-full min-w-44 max-w-0 truncate text-pos-secondary">
+                    <td className="w-full min-w-24 max-w-0 truncate text-pos-secondary">
                       {order.items.map(it => `${it.quantity}x ${it.productName}`).join(', ')}
                     </td>
-                    <td className="capitalize text-pos-secondary">{order.paymentMethod}</td>
                     <td className="whitespace-nowrap text-right">
                       <div className="font-semibold text-pos-text">{formatPKR(order.totalPaisa)}</div>
+                      <div className="text-xs capitalize text-pos-muted">{order.paymentMethod}</div>
                       {correctedPaisa > 0 && <div className="text-xs text-pos-muted">-{formatPKR(correctedPaisa)} corrected</div>}
                       {refundedPaisa > 0 && <div className="text-xs text-pos-danger-text">-{formatPKR(refundedPaisa)} refunded</div>}
                     </td>

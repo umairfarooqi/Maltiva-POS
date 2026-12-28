@@ -29,6 +29,8 @@ interface OrderLineViewProps {
   products: Product[];
   categories: Category[];
   cart: CartItem[];
+  /** Amount payable including tax, so the checkout bar matches the cart. */
+  cartTotalPaisa?: number;
   onQuickAddToCart: (product: Product) => void;
   onQuickDecrementFromCart: (product: Product) => void;
   onOpenVariationModal: (product: Product) => void;
@@ -40,6 +42,7 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
   isLocked = false,
   categories,
   cart,
+  cartTotalPaisa,
   onQuickAddToCart,
   onQuickDecrementFromCart,
   onOpenVariationModal,
@@ -83,7 +86,7 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
   }, []);
 
   const totalCartQty = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const totalCartPrice = cart.reduce((sum, item) => sum + item.totalPricePaisa, 0);
+  const totalCartPrice = cartTotalPaisa ?? cart.reduce((sum, item) => sum + item.totalPricePaisa, 0);
 
   // A search covers the whole menu, whichever category is open.
   const searching = searchQuery.trim() !== '';
@@ -224,11 +227,11 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
       </div>
 
       {/* Scrollable Product Grid */}
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-24 lg:pb-4">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
         {filteredProducts.length === 0 ? (
           <EmptyState title="No dishes found">Check the spelling, or pick another category.</EmptyState>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-3">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-3">
             {filteredProducts.map(rawProduct => {
               const product = normalizeProduct(rawProduct);
               const qtyInCart = getProductCartQty(product.id);
@@ -267,7 +270,7 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                           e.stopPropagation();
                           addItem();
                         }}
-                        className="block aspect-[2/1] max-h-32 w-full overflow-hidden bg-pos-inset disabled:opacity-60"
+                        className="block h-18 w-full overflow-hidden bg-pos-inset disabled:opacity-60 [@media(min-height:900px)]:h-24"
                       >
                         <img
                           src={product.image || '/placeholder-dish.svg'}
@@ -279,10 +282,11 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                               event.currentTarget.src = '/placeholder-dish.svg';
                             }
                           }}
-                          className={`h-full w-full ${product.image ? 'object-cover' : 'object-contain p-5'}`}
+                          className={`h-full w-full ${product.image ? 'object-cover' : 'object-contain p-3'}`}
                         />
                       </button>
 
+                      {product.isDeal && <Badge className="pointer-events-none absolute left-2 top-2">Deal</Badge>}
                       <div className="pointer-events-none absolute right-2 top-2 flex flex-col items-end gap-1">
                         {discountPct > 0 && (
                           <Badge tone="success">-{discountPct}%</Badge>
@@ -291,12 +295,8 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Full-Width Category & Dish Name (No Side Cramping) */}
-                    <div className="px-3 pt-2.5">
-                      <span className="block truncate text-xs text-pos-muted">
-                        {product.isDeal ? 'Deal' : cleanLabel(product.categoryName)}
-                      </span>
-
+                    {/* Full-width dish name */}
+                    <div className="px-3 pt-1.5">
                       <h3 className="min-h-10 text-sm font-medium leading-5 text-pos-text">
                         <button
                           type="button"
@@ -305,7 +305,7 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                             e.stopPropagation();
                             addItem();
                           }}
-                          className="text-left w-full disabled:opacity-60 cursor-pointer"
+                          className="flex w-full cursor-pointer items-start text-left disabled:opacity-60"
                         >
                           <span className="line-clamp-2">{product.name}</span>
                         </button>
@@ -317,10 +317,10 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Bottom Bar: Price on Left + Touch Action Controls on Right */}
-                  <div className="mt-auto flex min-h-16 flex-wrap items-center justify-between gap-2 py-2.5 pl-3 pr-2.5">
-                    <div className="flex flex-wrap items-baseline gap-1.5 min-w-0">
-                      <span className="text-base font-semibold text-pos-text tabular-nums whitespace-nowrap">
+                  {/* Price, then a full-width control so narrow cards never wrap */}
+                  <div className="mt-auto space-y-1.5 px-2 pb-2">
+                    <div className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 px-1">
+                      <span className="text-sm font-semibold text-pos-text tabular-nums whitespace-nowrap">
                         {formatPKR(product.pricePaisa)}
                       </span>
                       {product.originalPricePaisa != null && product.originalPricePaisa > product.pricePaisa && (
@@ -339,14 +339,14 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
                           e.stopPropagation();
                           addItem();
                         }}
-                        className="shrink-0"
+                        className="w-full"
                       >
-                        <Plus className="w-4 h-4" aria-hidden="true" />
+                        <Plus className="size-5" aria-hidden="true" />
                         <span>{hasVariations ? 'Choose' : 'Add'}</span>
                       </Button>
                     ) : (
                       <QuantityStepper
-                        size="compact"
+                        className="w-full justify-between"
                         primaryIncrement
                         value={qtyInCart}
                         decrementLabel={`Remove one ${product.name}`}
@@ -368,13 +368,13 @@ export const OrderLineView: React.FC<OrderLineViewProps> = ({
 
       {
         totalCartQty > 0 && onOpenMobileCart && (
-          <div className="lg:hidden fixed bottom-4 right-4 z-40">
+          <div className="shrink-0 border-t border-pos-divider bg-pos-chrome p-3 lg:hidden">
             <Button variant="primary" size="checkout"
               onClick={onOpenMobileCart}
-              aria-label={`Proceed to checkout, ${totalCartQty} items, ${formatPKR(totalCartPrice)}`}
-              className="max-w-[calc(100vw-2rem)] gap-3! shadow-pos-popover tabular-nums"
+              aria-label={`Proceed to checkout, ${totalCartQty} ${totalCartQty === 1 ? 'item' : 'items'}, ${formatPKR(totalCartPrice)}`}
+              className="w-full justify-between! tabular-nums"
             >
-              <span className="whitespace-nowrap">Checkout ({totalCartQty})</span>
+              <span className="whitespace-nowrap">Checkout <span className="ml-2 text-sm font-medium">{totalCartQty} {totalCartQty === 1 ? 'item' : 'items'}</span></span>
               <span className="whitespace-nowrap tabular-nums">{formatPKR(totalCartPrice)}</span>
             </Button>
           </div>

@@ -733,7 +733,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                 <thead>
                   <tr>
                     <th>Dish</th>
-                    <th className="hidden md:table-cell">Category</th>
+                    <th className="hidden lg:table-cell">Category</th>
                     <th className="text-right!">Stock</th>
                     <th className="text-right!">Margin</th>
                     <th className="text-right!">Price</th>
@@ -763,7 +763,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                             <ProductStockBadge product={product} />
                           </div>
                         </td>
-                        <td className="hidden whitespace-nowrap text-pos-secondary md:table-cell">{product.isDeal ? 'Deal' : cleanLabel(product.categoryName)}</td>
+                        <td className="hidden whitespace-nowrap text-pos-secondary lg:table-cell">{product.isDeal ? 'Deal' : cleanLabel(product.categoryName)}</td>
                         <td className="text-right text-pos-secondary">{product.stockQuantity}</td>
                         <td className={`text-right ${margin > 40 ? 'text-pos-secondary' : 'text-pos-warning-text'}`}>{margin.toFixed(0)}%</td>
                         <td className="whitespace-nowrap text-right">
@@ -1190,7 +1190,7 @@ export const ManageDishesView: React.FC<ManageDishesViewProps> = ({
                               aria-label={`Remove ${item.productName} from deal`}
                               onClick={() => handleRemoveDealItem(idx)}
                             >
-                              <X className="w-3.5 h-3.5" />
+                              <X className="size-5" aria-hidden="true" />
                             </Button>
                           </div>
                         </div>

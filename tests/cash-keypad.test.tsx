@@ -36,22 +36,22 @@ describe('touch cash entry', () => {
       onSelectPaymentMethod: vi.fn(), onPlaceOrder: place, onUpdateQuantity: vi.fn(), onRemoveItem: vi.fn(), onClearCart: vi.fn(), onOpenPrintModal: vi.fn(),
     };
     const view = render(<CartDrawer {...props} isProcessing={false} />);
-    await user.click(screen.getByRole('button', { name: '1000' }));
+    await user.click(screen.getByRole('button', { name: '1,000' }));
     expect(screen.getByLabelText('Cash Tendered')).toHaveValue('1000.00');
     expect(screen.getByText('Rs. 633.70')).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Exact' }));
     expect(screen.getByLabelText('Cash Tendered')).toHaveValue('366.30');
     expect(place).not.toHaveBeenCalled();
     view.rerender(<CartDrawer {...props} isProcessing />);
-    expect(screen.getByRole('button', { name: '1000' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '1,000' })).toBeDisabled();
     expect(screen.getByLabelText('Cash Tendered')).toBeDisabled();
   });
 
   it.each([
-    [36630, ['400', '500', '1000', '5000']],
-    [228520, ['2300', '2500', '3000', '5000']],
-    [50000, ['1000', '2000', '5000']],
-    [800000, ['9000', '10000']],
+    [36630, ['400', '500', '1,000', '5,000']],
+    [228520, ['2,300', '2,500', '3,000', '5,000']],
+    [50000, ['1,000', '2,000', '5,000']],
+    [800000, ['9,000', '10,000']],
   ])('offers only useful round amounts above a total of %i paisa', (total, expected) => {
     render(<CartDrawer cart={[{ cartItemId: 'x', product: INITIAL_PRODUCTS[0], quantity: 1, selectedVariations: [], unitPricePaisa: total, unitCostPaisa: 0, totalPricePaisa: total, totalCostPaisa: 0 }]}
       orderNumber="" tokenNumber={1} taxBp={0} paymentMethod="cash" isProcessing={false} onSelectPaymentMethod={vi.fn()} onPlaceOrder={vi.fn()}

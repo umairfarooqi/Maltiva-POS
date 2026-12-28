@@ -118,7 +118,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   /** Navigation list and account footer, shared by the desktop rail and the mobile drawer. */
   const renderNav = (collapsed: boolean) => (
-    <nav className="space-y-1" aria-label="Main">
+    <nav className="space-y-2" aria-label="Main">
       {visibleItems.map(item => (
         <NavItem key={item.id} icon={item.icon} label={item.label} shortLabel={item.shortLabel} collapsed={collapsed}
           active={activeTab === item.id} onClick={() => handleNavClick(item.id)} />
@@ -126,7 +126,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     </nav>
   );
   const renderFooter = (collapsed: boolean) => (
-    <div className="space-y-1 border-t border-pos-divider pt-3">
+    <div className="space-y-2 border-t border-pos-divider pt-3">
       <UserCard name={userName} role={userRole} avatar={userAvatar} collapsed={collapsed} />
       {!isCashier && (
         <NavItem icon={Settings} label="Settings" collapsed={collapsed}

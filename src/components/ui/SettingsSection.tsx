@@ -21,7 +21,7 @@ export function SwitchRow({ label, description, checked, onChange }: {
 }) {
   const id = useId();
   return (
-    <label className="flex min-h-pos-touch max-w-md cursor-pointer items-center justify-between gap-6">
+    <label className="flex min-h-pos-touch w-full cursor-pointer items-center justify-between gap-6">
       <span>
         <span className="block text-sm font-medium text-pos-text">{label}</span>
         {description && <span id={id} className="block text-xs text-pos-muted">{description}</span>}

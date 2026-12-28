@@ -148,7 +148,7 @@ describe('phase 1 cashier decisions', () => {
     await waitFor(() => expect(screen.getByRole('status', { name: 'Sale result' })).toHaveTextContent('Saved'), { timeout: 5000 });
     await user.click(screen.getByRole('button', { name: 'Done' }));
     await user.click(screen.getByRole('button', { name: INITIAL_PRODUCTS[0].name }));
-    await user.click(screen.getByRole('button', { name: '2000' }));
+    await user.click(screen.getByRole('button', { name: '2,000' }));
     const tender = (screen.getByLabelText('Cash Tendered') as HTMLInputElement).value;
     const confirmation = localStorage.getItem('pos_customer_confirmation');
     const older = { ...saleFixture('older-lookup'), cashierId: INITIAL_USERS[0].id, cashierName: INITIAL_USERS[0].name, orderNumber: '#OLDER-LOOKUP', persistenceState: 'saved', tokenNumber: 88 };

@@ -85,7 +85,8 @@ export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenRe
         {rows.map(row => {
           const correctedPaisa = row.correctedPaisa ?? 0;
           const refundedPaisa = (row.refundedPaisa ?? 0) - correctedPaisa;
-          return <li key={row.id} className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5">
+          return <li key={row.id} onClick={() => { if (!busy) void open(row.id); }}
+            className="flex cursor-pointer flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2.5 transition-colors duration-[var(--pos-transition-fast)] hover:bg-pos-inset active:bg-pos-raised">
             <div className="min-w-0 flex-1 basis-40">
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-sm font-semibold text-pos-text">{row.tokenNumber > 0 ? `Token #${row.tokenNumber}` : 'Legacy receipt'}</p>
@@ -101,7 +102,7 @@ export function ReceiptsView({ onOpenReceipt, onBack, updatedOrder }: { onOpenRe
               {correctedPaisa > 0 && <p className="text-xs text-pos-muted">-{formatPKR(correctedPaisa)} corrected</p>}
               {refundedPaisa > 0 && <p className="text-xs text-pos-danger-text">-{formatPKR(refundedPaisa)} refunded</p>}
             </div>
-            <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={() => void open(row.id)}>Open</button>
+            <button type="button" disabled={busy} className={action} aria-label={`Open receipt ${row.orderNumber}`} onClick={event => { event.stopPropagation(); void open(row.id); }}>Open</button>
           </li>;
         })}
       </ul>}

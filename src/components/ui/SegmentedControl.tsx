@@ -6,9 +6,10 @@ export type SegmentedOption<T extends string> = {
   icon?: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean | 'true' }>;
 };
 
+// The track adds 0.25rem around the options. On touch screens each option keeps the full touch height.
 const sizes = {
-  compact: 'min-h-[calc(var(--pos-size-compact)-0.25rem)] px-3 text-sm',
-  default: 'min-h-[calc(var(--pos-size-touch)-0.25rem)] px-3 text-sm',
+  compact: 'min-h-[calc(var(--pos-size-compact)-0.25rem)] any-pointer-coarse:min-h-pos-touch px-3 text-sm',
+  default: 'min-h-[calc(var(--pos-size-touch)-0.25rem)] any-pointer-coarse:min-h-pos-touch px-3 text-sm',
 } as const;
 
 /**

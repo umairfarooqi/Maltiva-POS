@@ -114,6 +114,12 @@ export default function App() {
 
   // Modals & Drawers
   const [cartError, setCartError] = useState('');
+  const [removedLine, setRemovedLine] = useState<{ item: CartItem; index: number } | null>(null);
+  useEffect(() => {
+    if (!removedLine) return;
+    const timer = setTimeout(() => setRemovedLine(null), 8000);
+    return () => clearTimeout(timer);
+  }, [removedLine]);
   const [editingCartItem, setEditingCartItem] = useState<CartItem | undefined>();
   const [variationModalProduct, setVariationModalProduct] = useState<Product | null>(null);
   const [customerConfirmation, setCustomerConfirmation] = useState<Order | null>(() => {
@@ -187,6 +193,7 @@ export default function App() {
       setProducts(previous => checkoutData(previous).map(normalizeProduct));
       setOrders([]);
       setSaleFeedback(null);
+      setRemovedLine(null);
       if (checkoutAttempt.current) checkoutAttempt.current = checkoutData(checkoutAttempt.current);
       setCart(previous => {
         const safe = checkoutCart({ cart: previous }).cart;
@@ -612,32 +619,54 @@ export default function App() {
     if (orderInFlight.current) return;
     const line = cart.find(item => item.cartItemId === cartItemId);
     if (delta > 0 && line && !canAddQuantity(line.product, line.quantity + delta, cartItemId)) return;
+    if (line && line.quantity + delta <= 0) { handleRemoveCartItem(cartItemId); return; }
     setCart(prev =>
-      prev
-        .map(item => {
-          if (item.cartItemId !== cartItemId) return item;
-          const quantity = item.quantity + delta;
-          if (quantity <= 0) return null;
-          return {
-            ...item,
-            quantity,
-            totalPricePaisa: quantity * item.unitPricePaisa,
-            totalCostPaisa: quantity * (item.unitCostPaisa || 0),
-          };
-        })
-        .filter(Boolean) as CartItem[]
+      prev.map(item => {
+        if (item.cartItemId !== cartItemId) return item;
+        const quantity = item.quantity + delta;
+        return {
+          ...item,
+          quantity,
+          totalPricePaisa: quantity * item.unitPricePaisa,
+          totalCostPaisa: quantity * (item.unitCostPaisa || 0),
+        };
+      })
     );
   };
 
   const handleRemoveCartItem = (cartItemId: string) => {
     if (orderInFlight.current) return;
+    const index = cart.findIndex(item => item.cartItemId === cartItemId);
+    if (index === -1) return;
+    setRemovedLine({ item: cart[index], index });
     setCart(prev => prev.filter(item => item.cartItemId !== cartItemId));
+  };
+
+  const handleUndoRemove = () => {
+    if (orderInFlight.current || !removedLine) return;
+    const { item, index } = removedLine;
+    // Stock may have changed, or the dish may have been added again, since the line was removed.
+    if (!canAddQuantity(item.product, item.quantity)) return;
+    setRemovedLine(null);
+    const isPlain = (line: CartItem) => line.selectedVariations.length === 0 && !line.notes?.trim();
+    setCart(prev => {
+      const same = isPlain(item) ? prev.find(line => line.product.id === item.product.id && isPlain(line)) : undefined;
+      if (!same) return [...prev.slice(0, index), item, ...prev.slice(index)];
+      const quantity = same.quantity + item.quantity;
+      return prev.map(line => line !== same ? line : {
+        ...line,
+        quantity,
+        totalPricePaisa: quantity * line.unitPricePaisa,
+        totalCostPaisa: quantity * (line.unitCostPaisa || 0),
+      });
+    });
   };
 
   const handleClearCart = () => {
     if (orderInFlight.current) return;
     checkoutAttempt.current = undefined;
     setSaleFeedback(null);
+    setRemovedLine(null);
     setCart([]);
   };
 
@@ -656,6 +685,7 @@ export default function App() {
 
     orderInFlight.current = true;
     setIsProcessingOrder(true);
+    setRemovedLine(null);
 
     const { totalCostPaisa, profitPaisa } = totals;
     const profitMarginPercent = totals.marginBp / 100;
@@ -832,6 +862,7 @@ export default function App() {
     }));
     attemptCart.current = JSON.stringify(restored);
     checkoutAttempt.current = order;
+    setRemovedLine(null);
     setCart(restored);
     setPaymentMethod(order.paymentMethod);
     setActiveTab('order_line');
@@ -1113,6 +1144,7 @@ export default function App() {
                   products={products}
                   categories={categories}
                   cart={cart}
+                  cartTotalPaisa={computeTotals(cart, printerSettings).totalPaisa}
                   onQuickAddToCart={handleQuickAddToCart}
                   onQuickDecrementFromCart={handleQuickDecrementFromCart}
                   onOpenVariationModal={product => { if (!orderInFlight.current && canAddQuantity(product, 1)) { setEditingCartItem(undefined); setVariationModalProduct(product); } }}
@@ -1125,6 +1157,8 @@ export default function App() {
                   tokenNumber={0}
                   onUpdateQuantity={handleUpdateCartQuantity}
                   onRemoveItem={handleRemoveCartItem}
+                  removedItem={removedLine?.item}
+                  onUndoRemove={handleUndoRemove}
                   onEditItem={item => { if (!orderInFlight.current) { setEditingCartItem(item); setVariationModalProduct(item.product); } }}
                   onClearCart={handleClearCart}
                   taxBp={printerSettings.taxBp}

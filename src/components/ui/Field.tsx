@@ -4,9 +4,12 @@ import React, { forwardRef } from 'react';
  * Shared text field styling for input, select and textarea. Callers pass layout only
  * (width, icon padding such as pl-9, alignment); colors and sizing come from pos-theme.css.
  */
+/** 16px on touch screens: iPad Safari zooms the page when a smaller field is tapped. */
+const fieldText = 'text-sm any-pointer-coarse:text-base';
+
 export const fieldSizes = {
-  compact: 'h-pos-compact px-3 text-sm',
-  default: 'h-pos-touch px-3 text-sm',
+  compact: `h-pos-compact px-3 ${fieldText}`,
+  default: `h-pos-touch px-3 ${fieldText}`,
 } as const;
 
 export type FieldSize = keyof typeof fieldSizes;
@@ -35,6 +38,6 @@ export const Select = forwardRef<HTMLSelectElement, Omit<React.SelectHTMLAttribu
 
 export const Textarea = forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
   function Textarea({ className, ...props }, ref) {
-    return <textarea ref={ref} className={`${base} px-3 py-2 text-sm leading-relaxed ${className ?? ''}`.trim()} {...props} />;
+    return <textarea ref={ref} className={`${base} px-3 py-2 ${fieldText} leading-relaxed ${className ?? ''}`.trim()} {...props} />;
   },
 );

@@ -23,19 +23,18 @@ export function QuantityStepper({
   className?: string;
 }) {
   const buttonSize = size === 'compact' ? 'icon-compact' : 'icon';
-  const icon = size === 'compact' ? 'size-3.5' : 'size-4';
   return (
     <div className={`inline-flex shrink-0 items-center rounded-pos-control bg-pos-inset ring-1 ring-inset ring-pos-border ${className}`.trim()}>
       <Button variant="ghost" size={buttonSize} disabled={disabled || decrementDisabled} title={decrementTitle}
         aria-label={decrementLabel} onClick={event => { event.stopPropagation(); onDecrement(); }}>
-        <Minus className={icon} aria-hidden="true" />
+        <Minus className="size-5" aria-hidden="true" />
       </Button>
       <span className={`min-w-7 text-center font-semibold tabular-nums text-pos-text text-sm`} aria-live="polite">
         {value}
       </span>
       <Button variant={primaryIncrement ? 'primary' : 'ghost'} size={buttonSize} disabled={disabled || incrementDisabled}
         aria-label={incrementLabel} onClick={event => { event.stopPropagation(); onIncrement(); }}>
-        <Plus className={icon} aria-hidden="true" />
+        <Plus className="size-5" aria-hidden="true" />
       </Button>
     </div>
   );
