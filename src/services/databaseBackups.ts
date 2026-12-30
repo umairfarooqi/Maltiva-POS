@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { databaseGeneration } from './databaseGeneration';
+import { initDiscountSchema } from './discountSchema';
 import { initRefundSchema } from './refundSchema';
 
 type Db = InstanceType<typeof Database>;
@@ -30,25 +31,26 @@ function revision(db: Db) {
 }
 /** A damaged or unrelated file makes SQLite itself throw. That is a problem with the
  * chosen file, not a server failure, so answer with a clear 400 instead. */
-function verify(file: string, live: Db, upgradeRefundSchema = false) {
-  try { return inspect(file, live, upgradeRefundSchema); }
+function verify(file: string, live: Db, upgradeOlderSchema = false) {
+  try { return inspect(file, live, upgradeOlderSchema); }
   catch (error: any) {
     if (error?.status || !String(error?.code || '').startsWith('SQLITE_')) throw error;
     fail('This file is damaged or is not a Maltiva POS backup.');
   }
 }
-function inspect(file: string, live: Db, upgradeRefundSchema: boolean) {
-  const source = new Database(file, { readonly: !upgradeRefundSchema, fileMustExist: true });
+function inspect(file: string, live: Db, upgradeOlderSchema: boolean) {
+  const source = new Database(file, { readonly: !upgradeOlderSchema, fileMustExist: true });
   try {
     source.pragma('trusted_schema=OFF');
     if (source.pragma('integrity_check', { simple: true }) !== 'ok') fail('Backup integrity check failed.');
     if (source.prepare("SELECT 1 FROM sqlite_master WHERE type IN ('trigger','view') OR sql LIKE 'CREATE VIRTUAL%' LIMIT 1").get()) fail('Unsupported database objects in backup.');
     const liveSchema = schema(live);
     if (schema(source) !== liveSchema) {
-      if (upgradeRefundSchema && !tables(source).includes('order_refunds')) {
-        // Apply only the additive refund migration to the private upload, then require a full schema match.
+      if (upgradeOlderSchema) {
+        // Apply only the additive discount and refund migrations to the private upload, then require a full schema match.
         source.pragma('journal_mode=DELETE');
-        initRefundSchema(source);
+        initDiscountSchema(source);
+        if (!tables(source).includes('order_refunds')) initRefundSchema(source);
       }
       if (schema(source) !== liveSchema) fail('This backup uses a different database version. Use a backup from this POS version.');
     }

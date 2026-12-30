@@ -7,6 +7,7 @@ import { initCheckoutOrigins } from './checkoutOrigin';
 import { initDatabaseGeneration } from './databaseGeneration';
 import { initReceiptLookup } from './receiptLookup';
 import { ensureStaffEvents } from './staffEvents';
+import { initDiscountSchema } from './discountSchema';
 import { initRefundSchema } from './refundSchema';
 
 const DB_DIR = process.env.MALTIVA_POS_DB_DIR || process.cwd();
@@ -201,10 +202,7 @@ export async function initDb() {
   `).run();
 
   await migrateMoney(db);
-  const migratedProductColumns = db.prepare('PRAGMA table_info(products)').all() as Array<{ name: string }>;
-  if (!migratedProductColumns.some(column => column.name === 'original_price_paisa')) {
-    db.prepare(`ALTER TABLE products ADD COLUMN original_price_paisa INTEGER CHECK (original_price_paisa IS NULL OR typeof(original_price_paisa) = 'integer')`).run();
-  }
+  initDiscountSchema(db);
   initOrderNumbering(db);
   initCheckoutOrigins(db);
   initDatabaseGeneration(db);

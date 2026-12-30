@@ -121,6 +121,30 @@ describe('full database backup and transactional restore', () => {
     expect(db.prepare('SELECT id FROM order_refunds').all()).toEqual([]);
   });
 
+  it('restores a 1.5.5 backup made before discounts and refunds were added', async () => {
+    const saved = await sale('release-1-5-5'), backup = await makeBackup();
+    const productId = saved.items[0].productId;
+    const product = db.prepare('SELECT name, price_paisa, stockQuantity FROM products WHERE id=?').get(productId) as any;
+    const file = path.join(path.dirname(server.dbPath), 'release-1-5-5.db');
+    fs.writeFileSync(file, backup.bytes);
+    const copy = new Database(file);
+    try {
+      copy.exec(`DROP TABLE order_refund_items; DROP TABLE order_refunds;
+        ALTER TABLE orders DROP COLUMN refund_count;
+        ALTER TABLE orders DROP COLUMN refunded_paisa;
+        ALTER TABLE order_items DROP COLUMN refunded_quantity;
+        ALTER TABLE order_items DROP COLUMN refunded_paisa;
+        ALTER TABLE products DROP COLUMN original_price_paisa;`);
+    } finally { copy.close(); }
+
+    const review = await preview(fs.readFileSync(file));
+    expect((await restore(review)).status).toBe(200);
+    expect(db.prepare('SELECT total_paisa, refund_count FROM orders WHERE id=?').get(saved.id))
+      .toEqual({ total_paisa: saved.totalPaisa, refund_count: 0 });
+    expect(db.prepare('SELECT name, price_paisa, stockQuantity, original_price_paisa FROM products WHERE id=?').get(productId))
+      .toEqual({ ...product, original_price_paisa: null });
+  });
+
   it('rejects incompatible schema, broken references and missing administrator accounts', async () => {
     const backup = await makeBackup();
     for (const sql of ['CREATE TABLE unexpected (id TEXT)', "UPDATE order_items SET orderId='missing-order'", "UPDATE users SET active=0 WHERE role='admin'"]) {
